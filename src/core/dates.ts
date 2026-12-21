@@ -139,6 +139,27 @@ export function parseFlexibleDate(
     }
   }
 
+  // Unix epoch timestamp in seconds (10 digits) or milliseconds (13 digits)
+  if (/^\d{10}$/.test(raw) || /^\d{13}$/.test(raw)) {
+    const ms = raw.length === 10 ? Number(raw) * 1000 : Number(raw);
+    const dt = new Date(ms);
+    if (!Number.isNaN(dt.getTime()) && dt.getUTCFullYear() >= 1990 && dt.getUTCFullYear() <= 2100) {
+      const p = getZonedParts(dt, timezone);
+      return formatYMD(p.year, p.month, p.day);
+    }
+  }
+
+  // Compact YYYYMMDD (8 digits)
+  const compactMatch = raw.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (compactMatch) {
+    const y = Number(compactMatch[1]);
+    const m = Number(compactMatch[2]);
+    const d = Number(compactMatch[3]);
+    if (isValidYMD(y, m, d)) {
+      return formatYMD(y, m, d);
+    }
+  }
+
   // Leading ISO YYYY-MM-DD (also covers Notion date strings like 2026-12-21 or 2026-12-21T09:00:00)
   const isoMatch = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
   if (isoMatch) {

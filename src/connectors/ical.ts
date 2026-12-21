@@ -1,4 +1,4 @@
-import { addDaysToYMD, formatPrettyDate, formatYMD, getWorkdayContext, getZonedParts } from '../core/dates.js';
+import { addDaysToYMD, diffDays, formatPrettyDate, formatYMD, getWorkdayContext, getZonedParts, isValidYMD } from '../core/dates.js';
 import type { IcalConnectorConfig, LocaleMode, NormalizedItem } from '../core/types.js';
 
 export interface IcalInspectResult {
@@ -54,6 +54,7 @@ function expandSimpleRrule(
   startYmd: string,
   rruleRaw: string,
   exdates: Set<string>,
+  windowStartYmd: string,
   horizonEndYmd: string
 ): string[] {
   const parts: Record<string, string> = {};
@@ -63,12 +64,13 @@ function expandSimpleRrule(
   }
 
   const freq = parts.FREQ;
-  if (freq !== 'DAILY' && freq !== 'WEEKLY') {
+  if (freq !== 'DAILY' && freq !== 'WEEKLY' && freq !== 'MONTHLY') {
     return [startYmd];
   }
 
   const interval = Math.max(1, Number(parts.INTERVAL || '1') || 1);
-  const maxCount = parts.COUNT ? Math.min(500, Math.max(1, Number(parts.COUNT) || 1)) : 500;
+  const hasCount = Boolean(parts.COUNT);
+  const maxCount = hasCount ? Math.min(2000, Math.max(1, Number(parts.COUNT) || 1)) : Number.POSITIVE_INFINITY;
   let untilYmd = horizonEndYmd;
   if (parts.UNTIL) {
     const uMatch = parts.UNTIL.match(/^(\d{4})(\d{2})(\d{2})/);
@@ -78,13 +80,48 @@ function expandSimpleRrule(
     }
   }
 
+  if (untilYmd < startYmd) {
+    return [];
+  }
+
   const dates: string[] = [];
   let emitted = 0;
 
   if (freq === 'DAILY') {
-    for (let cursor = startYmd; cursor <= untilYmd && emitted < maxCount; cursor = addDaysToYMD(cursor, interval)) {
+    let cursor = startYmd;
+    if (!hasCount && cursor < windowStartYmd) {
+      const skip = Math.floor(diffDays(windowStartYmd, cursor) / interval);
+      cursor = addDaysToYMD(cursor, skip * interval);
+    }
+    while (cursor <= untilYmd && emitted < maxCount && dates.length < 500) {
       emitted += 1;
-      if (!exdates.has(cursor)) dates.push(cursor);
+      if (cursor >= windowStartYmd && !exdates.has(cursor)) {
+        dates.push(cursor);
+      }
+      cursor = addDaysToYMD(cursor, interval);
+    }
+    return dates;
+  }
+
+  if (freq === 'MONTHLY') {
+    const [sy, sm, sd] = startYmd.split('-').map(Number);
+    let step = 0;
+    if (!hasCount && startYmd < windowStartYmd) {
+      const [wy, wm] = windowStartYmd.split('-').map(Number);
+      const monthDiff = (wy - sy) * 12 + (wm - sm);
+      step = Math.max(0, Math.floor(monthDiff / interval) * interval);
+    }
+    for (let guard = 0; guard < 500 && emitted < maxCount && dates.length < 500; guard += 1, step += interval) {
+      const totalMonths = (sm - 1) + step;
+      const y = sy + Math.floor(totalMonths / 12);
+      const m = (totalMonths % 12) + 1;
+      if (!isValidYMD(y, m, sd)) continue;
+      const candidate = formatYMD(y, m, sd);
+      if (candidate > untilYmd) break;
+      emitted += 1;
+      if (candidate >= windowStartYmd && !exdates.has(candidate)) {
+        dates.push(candidate);
+      }
     }
     return dates;
   }
@@ -95,9 +132,17 @@ function expandSimpleRrule(
     : [];
 
   if (byDays.length === 0) {
-    for (let cursor = startYmd; cursor <= untilYmd && emitted < maxCount; cursor = addDaysToYMD(cursor, 7 * interval)) {
+    let cursor = startYmd;
+    if (!hasCount && cursor < windowStartYmd) {
+      const skip = Math.floor(diffDays(windowStartYmd, cursor) / (7 * interval));
+      cursor = addDaysToYMD(cursor, skip * 7 * interval);
+    }
+    while (cursor <= untilYmd && emitted < maxCount && dates.length < 500) {
       emitted += 1;
-      if (!exdates.has(cursor)) dates.push(cursor);
+      if (cursor >= windowStartYmd && !exdates.has(cursor)) {
+        dates.push(cursor);
+      }
+      cursor = addDaysToYMD(cursor, 7 * interval);
     }
     return dates;
   }
@@ -105,17 +150,24 @@ function expandSimpleRrule(
   const [sy, sm, sd] = startYmd.split('-').map(Number);
   const startDay = new Date(Date.UTC(sy, sm - 1, sd)).getUTCDay();
   const weekBase = addDaysToYMD(startYmd, -startDay);
+  let startWeek = 0;
+  if (!hasCount && weekBase < windowStartYmd) {
+    const skip = Math.floor(diffDays(windowStartYmd, weekBase) / (7 * interval));
+    startWeek = Math.max(0, skip * interval);
+  }
+  const sortedDays = [...byDays].sort((a, b) => a - b);
 
-  for (let w = 0; w < 260 && emitted < maxCount; w += interval) {
+  for (let w = startWeek, guard = 0; guard < 500 && emitted < maxCount && dates.length < 500; w += interval, guard += 1) {
     const base = addDaysToYMD(weekBase, w * 7);
     if (base > untilYmd) break;
-    const sortedDays = [...byDays].sort((a, b) => a - b);
     for (const wd of sortedDays) {
       const candidate = addDaysToYMD(base, wd);
       if (candidate < startYmd) continue;
       if (candidate > untilYmd || emitted >= maxCount) break;
       emitted += 1;
-      if (!exdates.has(candidate)) dates.push(candidate);
+      if (candidate >= windowStartYmd && !exdates.has(candidate)) {
+        dates.push(candidate);
+      }
     }
   }
 
@@ -130,6 +182,7 @@ export function parseIcalText(
   const unfolded = text.replace(/\r?\n[ \t]/g, '');
   const lines = unfolded.split(/\r?\n/);
   const todayCtx = getWorkdayContext(new Date(), timezone, 0);
+  const windowStart = addDaysToYMD(todayCtx.calendarDate, -7);
   const horizonEnd = addDaysToYMD(todayCtx.calendarDate, horizonDays);
 
   let calendarName = 'iCal Feed';
@@ -156,7 +209,13 @@ export function parseIcalText(
         const baseDate = parseIcalDate(current.DTSTART, timezone);
         if (baseDate) {
           const occurrenceDates = current.RRULE
-            ? expandSimpleRrule(baseDate, current.RRULE, exdates, horizonEnd)
+            ? expandSimpleRrule(
+                baseDate,
+                current.RRULE,
+                exdates,
+                baseDate < windowStart ? windowStart : baseDate,
+                horizonEnd
+              )
             : exdates.has(baseDate)
             ? []
             : [baseDate];

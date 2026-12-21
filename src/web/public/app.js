@@ -151,7 +151,9 @@ let appState = {
   workday: null,
   whatsapp: null,
   selectedType: 'notion',
-  lastInspect: null
+  lastInspect: null,
+  editingConnectorId: null,
+  searchQuery: ''
 };
 
 const $ = (id) => document.getElementById(id);
@@ -200,6 +202,10 @@ function escapeHtml(str) {
 function applyLanguage(lang) {
   const dict = I18N[lang] || I18N.id;
   $('langToggleBtn').textContent = lang.toUpperCase();
+  const searchEl = $('dashboardSearchInput');
+  if (searchEl) {
+    searchEl.placeholder = lang === 'en' ? 'Filter tasks or sources...' : 'Cari tugas / sumber...';
+  }
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (dict[key]) {
@@ -280,14 +286,30 @@ function renderDashboard() {
     return;
   }
 
+  const q = (appState.searchQuery || '').trim().toLowerCase();
+  const filterItems = (arr) =>
+    !q
+      ? arr
+      : arr.filter(
+          (i) =>
+            (i.title || '').toLowerCase().includes(q) ||
+            (i.sourceName || '').toLowerCase().includes(q) ||
+            (i.notes || '').toLowerCase().includes(q) ||
+            (i.status || '').toLowerCase().includes(q)
+        );
+
+  const overdueItems = filterItems(audit.overdue);
+  const todayItems = filterItems(audit.today);
+  const upcomingItems = filterItems(audit.upcomingRadar);
+
   $('kpiOverdue').textContent = String(audit.overdue.length);
   $('kpiToday').textContent = String(audit.today.length);
   $('kpiUpcoming').textContent = String(audit.upcomingRadar.length);
   $('kpiUrgent').textContent = String(audit.urgentCount);
 
-  $('overdueBadge').textContent = String(audit.overdue.length);
-  $('todayBadge').textContent = String(audit.today.length);
-  $('upcomingBadge').textContent = String(audit.upcomingRadar.length);
+  $('overdueBadge').textContent = String(overdueItems.length);
+  $('todayBadge').textContent = String(todayItems.length);
+  $('upcomingBadge').textContent = String(upcomingItems.length);
 
   $('sourceStatusStrip').innerHTML = (audit.sourceStatuses || [])
     .map(
@@ -303,17 +325,17 @@ function renderDashboard() {
 
   renderTaskList(
     'overdueList',
-    audit.overdue,
+    overdueItems,
     isId ? 'Bersih! Tidak ada tugas tertinggal.' : 'Clean! No overdue tasks.'
   );
   renderTaskList(
     'todayList',
-    audit.today,
+    todayItems,
     isId ? 'Tidak ada deadline tepat hari ini.' : 'No deadlines due specifically today.'
   );
   renderTaskList(
     'upcomingList',
-    audit.upcomingRadar,
+    upcomingItems,
     isId ? 'Tidak ada agenda dalam rentang radar.' : 'No items in the upcoming radar window.'
   );
 
@@ -343,6 +365,7 @@ function renderSavedConnectors() {
           </div>
         </div>
         <div class="btn-group">
+          <button class="btn btn-secondary btn-xs" onclick="editConnector('${escapeHtml(c.id)}')">Edit</button>
           <button class="btn btn-secondary btn-xs" onclick="toggleConnector('${escapeHtml(c.id)}', ${!c.enabled})">
             ${c.enabled ? (isId ? 'Aktif' : 'Active') : (isId ? 'Nonaktif' : 'Paused')}
           </button>
@@ -415,6 +438,10 @@ function renderMappingUI(type, result) {
       ? `Ditemukan otomatis dari halaman Notion (${result.availableChildDatabases?.length || 1} database).`
       : `Database ID: ${result.databaseId} (${result.properties.length} kolom)`;
     $('connNameInput').value = result.title || 'Notion Tracker';
+    const existing = appState.editingConnectorId
+      ? (appState.config?.connectors || []).find((c) => c.id === appState.editingConnectorId)
+      : null;
+    if (existing?.name) $('connNameInput').value = existing.name;
 
     const optHtml = (selected, includeNone = false) => {
       const none = includeNone ? '<option value="">(Tidak dipakai)</option>' : '';
@@ -446,6 +473,10 @@ function renderMappingUI(type, result) {
     $('inspectDetectedTitle').textContent = `Google Sheet (${result.headers.length} kolom)`;
     $('inspectSubInfo').textContent = `Preview tanggal: ${(result.sampleParsedDates || []).join(' | ')}`;
     $('connNameInput').value = 'Google Sheet Tracker';
+    const existingSheet = appState.editingConnectorId
+      ? (appState.config?.connectors || []).find((c) => c.id === appState.editingConnectorId)
+      : null;
+    if (existingSheet?.name) $('connNameInput').value = existingSheet.name;
 
     const optCol = (selected, includeNone = false) => {
       const none = includeNone ? '<option value="">(Tidak dipakai)</option>' : '';
@@ -477,6 +508,10 @@ function renderMappingUI(type, result) {
     $('inspectDetectedTitle').textContent = `Kalender: ${result.calendarName}`;
     $('inspectSubInfo').textContent = `Total ${result.totalEvents} acara ditemukan.`;
     $('connNameInput').value = result.calendarName || 'Kalender .ics';
+    const existingIcal = appState.editingConnectorId
+      ? (appState.config?.connectors || []).find((c) => c.id === appState.editingConnectorId)
+      : null;
+    if (existingIcal?.name) $('connNameInput').value = existingIcal.name;
     mappingDiv.innerHTML = '';
     renderSampleTable(previewDiv, result.previewEvents);
     return;
@@ -486,6 +521,10 @@ function renderMappingUI(type, result) {
     $('inspectDetectedTitle').textContent = `JSON Endpoint (${result.totalRecords} record)`;
     $('inspectSubInfo').textContent = `Array path: ${result.resolvedArrayPath}`;
     $('connNameInput').value = 'JSON Feed';
+    const existingJson = appState.editingConnectorId
+      ? (appState.config?.connectors || []).find((c) => c.id === appState.editingConnectorId)
+      : null;
+    if (existingJson?.name) $('connNameInput').value = existingJson.name;
 
     const optField = (selected, includeNone = false) => {
       const none = includeNone ? '<option value="">(Tidak dipakai)</option>' : '';
@@ -527,6 +566,27 @@ function renderSampleTable(container, rows) {
     </table>
   `;
 }
+
+window.editConnector = (id) => {
+  const c = (appState.config?.connectors || []).find((item) => item.id === id);
+  if (!c) return;
+  appState.editingConnectorId = c.id;
+  const pill = document.querySelector(`#connectorTypePills .type-pill[data-type="${c.type}"]`);
+  if (pill) pill.click();
+  appState.editingConnectorId = c.id; // Keep ID after tab click reset
+  if (c.type === 'notion') {
+    $('notionUrlInput').value = c.url || '';
+  } else if (c.type === 'google-sheet') {
+    $('sheetUrlInput').value = c.url || '';
+    $('sheetPreferDmy').checked = c.preferDMY !== false;
+  } else if (c.type === 'ical') {
+    $('icalUrlInput').value = c.url || '';
+  } else if (c.type === 'json') {
+    $('jsonUrlInput').value = c.url || '';
+    $('jsonPathInput').value = c.arrayPath || '';
+  }
+  showToast(`Mode edit untuk "${c.name}". Klik "Periksa & Baca Link" untuk memperbarui kolom.`, 'info');
+};
 
 window.toggleConnector = async (id, enabled) => {
   try {
@@ -640,11 +700,43 @@ document.querySelectorAll('#connectorTypePills .type-pill').forEach((pill) => {
   pill.addEventListener('click', () => {
     appState.selectedType = pill.dataset.type;
     appState.lastInspect = null;
+    appState.editingConnectorId = null;
     $('inspectResultBox').classList.add('hidden');
     document.querySelectorAll('#connectorTypePills .type-pill').forEach((p) => p.classList.remove('active'));
     pill.classList.add('active');
     document.querySelectorAll('.connector-form').forEach((f) => f.classList.add('hidden'));
     $(`form-${appState.selectedType}`).classList.remove('hidden');
+  });
+});
+
+$('dashboardSearchInput').addEventListener('input', (e) => {
+  appState.searchQuery = e.target.value || '';
+  renderDashboard();
+});
+
+document.querySelectorAll('.preset-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const p = btn.dataset.preset;
+    if (p === 'creator') {
+      $('rolloverHourInput').value = '6';
+      $('radarDaysInput').value = '5';
+      $('urgentDaysInput').value = '3';
+      $('scheduleTimesInput').value = '08:00, 19:30';
+      $('catchupMinutesInput').value = '240';
+    } else if (p === 'student') {
+      $('rolloverHourInput').value = '6';
+      $('radarDaysInput').value = '4';
+      $('urgentDaysInput').value = '3';
+      $('scheduleTimesInput').value = '07:30, 21:00';
+      $('catchupMinutesInput').value = '180';
+    } else {
+      $('rolloverHourInput').value = '0';
+      $('radarDaysInput').value = '3';
+      $('urgentDaysInput').value = '2';
+      $('scheduleTimesInput').value = '09:00, 17:00';
+      $('catchupMinutesInput').value = '120';
+    }
+    showToast('Preset diterapkan! Klik Simpan Aturan & Jadwal untuk menyimpan.', 'info');
   });
 });
 
@@ -747,8 +839,12 @@ $('saveConnectorBtn').addEventListener('click', async () => {
   }
 
   try {
+    if (appState.editingConnectorId) {
+      connector.id = appState.editingConnectorId;
+    }
     const res = await api('/api/connectors', 'POST', { connector, saveGlobalNotionToken });
     appState.config = res.config;
+    appState.editingConnectorId = null;
     $('inspectResultBox').classList.add('hidden');
     renderSavedConnectors();
     showToast('Koneksi disimpan! Mengambil data...', 'success');

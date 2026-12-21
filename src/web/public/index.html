@@ -71,7 +71,10 @@
           </div>
         </div>
 
-        <div class="source-strip" id="sourceStatusStrip"></div>
+        <div class="dashboard-toolbar">
+          <div class="source-strip" id="sourceStatusStrip"></div>
+          <input type="search" id="dashboardSearchInput" class="search-input" placeholder="Cari tugas / sumber..." />
+        </div>
 
         <div class="dashboard-columns">
           <div class="col-main">
@@ -313,6 +316,13 @@
         <div class="card settings-card">
           <div class="card-header">
             <h2 data-i18n="rulesTitle">Jam Kerja, Rollover &amp; Jadwal Pengingat</h2>
+          </div>
+
+          <div class="preset-bar">
+            <span class="helper-text" style="margin:0;" data-i18n="presetLabel">Preset cepat:</span>
+            <button type="button" class="btn btn-secondary btn-xs preset-btn" data-preset="creator">Creator Night-Owl (06:00)</button>
+            <button type="button" class="btn btn-secondary btn-xs preset-btn" data-preset="student">Student Deadlines (06:00)</button>
+            <button type="button" class="btn btn-secondary btn-xs preset-btn" data-preset="standard">Standard 9-to-5 (00:00)</button>
           </div>
 
           <div class="settings-grid">

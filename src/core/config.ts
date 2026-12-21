@@ -68,7 +68,8 @@ export function createDefaultConfig(): DaybreakConfig {
 
 function writeJsonSafe(filePath: string, data: unknown, secure = false): void {
   ensureDataDir();
-  const tmpPath = `${filePath}.${process.pid}.tmp`;
+  const uniqueSuffix = `${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}`;
+  const tmpPath = `${filePath}.${uniqueSuffix}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
   if (secure && process.platform !== 'win32') {
     try {
@@ -107,13 +108,35 @@ export function loadConfig(): DaybreakConfig {
   }
 }
 
+function clampInt(raw: unknown, fallback: number, min: number, max: number): number {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(num)));
+}
+
+function normalizeScheduleTimes(times: string[]): string[] {
+  const valid = new Set<string>();
+  for (const t of times) {
+    const m = String(t).trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) continue;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+      valid.add(`${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`);
+    }
+  }
+  return Array.from(valid).sort();
+}
+
 export function saveConfig(config: DaybreakConfig): DaybreakConfig {
   const normalized: DaybreakConfig = {
     ...config,
-    workdayRolloverHour: Math.max(0, Math.min(11, Number(config.workdayRolloverHour) || 0)),
-    radarDaysAhead: Math.max(1, Math.min(30, Number(config.radarDaysAhead) || 4)),
-    urgentThresholdDays: Math.max(0, Math.min(14, Number(config.urgentThresholdDays) || 3)),
-    missedCatchupMinutes: Math.max(0, Math.min(720, Number(config.missedCatchupMinutes) || 0))
+    workdayRolloverHour: clampInt(config.workdayRolloverHour, 6, 0, 11),
+    radarDaysAhead: clampInt(config.radarDaysAhead, 4, 1, 30),
+    urgentThresholdDays: clampInt(config.urgentThresholdDays, 3, 0, 14),
+    missedCatchupMinutes: clampInt(config.missedCatchupMinutes, 180, 0, 720),
+    scheduleTimes: normalizeScheduleTimes(config.scheduleTimes ?? [])
   };
   writeJsonSafe(getConfigPath(), normalized, true);
   return normalized;

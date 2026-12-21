@@ -73,6 +73,12 @@ function serveStatic(res: ServerResponse, publicDir: string, reqPath: string): b
   return true;
 }
 
+function isLoopbackHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return true;
+  const hostname = hostHeader.replace(/:\d+$/, '').toLowerCase();
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
+}
+
 function isAllowedLocalOrigin(originHeader: string | undefined): boolean {
   if (!originHeader) return true;
   try {
@@ -119,8 +125,19 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
     const method = req.method ?? 'GET';
 
     try {
+      const isLoopbackBind = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+      if (isLoopbackBind && !isLoopbackHost(req.headers.host)) {
+        sendError(res, 403, 'Blocked invalid Host header.');
+        return;
+      }
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isAllowedLocalOrigin(req.headers.origin)) {
         sendError(res, 403, 'Blocked cross-origin request.');
+        return;
+      }
+
+      // Healthcheck endpoint (useful for Docker & process monitors)
+      if (method === 'GET' && pathname === '/api/health') {
+        sendJson(res, 200, { ok: true, status: 'healthy', ts: new Date().toISOString() });
         return;
       }
       // SSE Live Events

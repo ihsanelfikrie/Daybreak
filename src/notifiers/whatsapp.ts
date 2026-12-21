@@ -44,6 +44,8 @@ export function formatWhatsAppJid(targetPhone: string, defaultCountryCode = '62'
   const cc = (defaultCountryCode || '62').replace(/\D/g, '') || '62';
   if (digits.startsWith('0')) {
     digits = cc + digits.slice(1);
+  } else if (cc === '62' && digits.startsWith('8')) {
+    digits = cc + digits;
   }
   return `${digits}@s.whatsapp.net`;
 }

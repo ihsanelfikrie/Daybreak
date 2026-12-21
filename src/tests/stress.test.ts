@@ -6,11 +6,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildSheetCsvUrls, parseCsv, parseGoogleSheetUrl } from '../connectors/google-sheet.js';
 import { parseIcalText } from '../connectors/ical.js';
+import { fetchJsonItems, inspectJsonUrl } from '../connectors/json-link.js';
 import { extractNotionId, extractNotionPropValue } from '../connectors/notion.js';
 import { bucketItems } from '../core/bucketing.js';
-import { createDefaultConfig, loadState, saveConfig } from '../core/config.js';
+import { createDefaultConfig, loadConfig, loadState, saveConfig } from '../core/config.js';
+import { parseFlexibleDate } from '../core/dates.js';
 import { DaybreakScheduler } from '../core/scheduler.js';
 import type { NormalizedItem } from '../core/types.js';
+import { formatWhatsAppJid } from '../notifiers/whatsapp.js';
 import { startWebServer } from '../web/server.js';
 
 test('extractNotionId handles hex-ending slugs and ?p= modal URLs', () => {
@@ -330,5 +333,159 @@ test('end-to-end live HTTP inspect & sync for iCal and JSON link connectors', as
     if (prevHome === undefined) delete process.env.DAYBREAK_HOME;
     else process.env.DAYBREAK_HOME = prevHome;
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('saveConfig preserves urgentThresholdDays=0 and normalizes scheduleTimes', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'daybreak-cfg-'));
+  const prevHome = process.env.DAYBREAK_HOME;
+  process.env.DAYBREAK_HOME = tmpDir;
+
+  try {
+    const cfg = createDefaultConfig();
+    cfg.urgentThresholdDays = 0;
+    cfg.workdayRolloverHour = 0;
+    cfg.scheduleTimes = ['20:00', '8:00', '20:00', '99:99', 'invalid'];
+    const saved = saveConfig(cfg);
+    assert.equal(saved.urgentThresholdDays, 0);
+    assert.equal(saved.workdayRolloverHour, 0);
+    assert.deepEqual(saved.scheduleTimes, ['08:00', '20:00']);
+
+    const reloaded = loadConfig();
+    assert.equal(reloaded.urgentThresholdDays, 0);
+    assert.deepEqual(reloaded.scheduleTimes, ['08:00', '20:00']);
+  } finally {
+    if (prevHome === undefined) delete process.env.DAYBREAK_HOME;
+    else process.env.DAYBREAK_HOME = prevHome;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('parseFlexibleDate parses Unix timestamps and compact YYYYMMDD', () => {
+  // 2026-12-21T02:00:00Z -> 2026-12-21 10:00 WITA
+  assert.equal(parseFlexibleDate('1797818400', true, 'Asia/Makassar'), '2026-12-21');
+  assert.equal(parseFlexibleDate(1797818400000, true, 'Asia/Makassar'), '2026-12-21');
+  assert.equal(parseFlexibleDate('20261225', true, 'Asia/Makassar'), '2026-12-25');
+});
+
+test('iCal fast-forwards multi-year infinite DAILY, WEEKLY, and MONTHLY recurrences', () => {
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'UID:old-daily',
+    'SUMMARY:Daily Habit',
+    'DTSTART;VALUE=DATE:20240101',
+    'RRULE:FREQ=DAILY',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:old-weekly',
+    'SUMMARY:Old Weekly Sync',
+    'DTSTART;VALUE=DATE:20240101',
+    'RRULE:FREQ=WEEKLY;BYDAY=MO',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:old-monthly',
+    'SUMMARY:Monthly Invoice',
+    'DTSTART;VALUE=DATE:20240125',
+    'RRULE:FREQ=MONTHLY',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+
+  const parsed = parseIcalText(ics, 'Asia/Makassar', 35);
+  const dailyCount = parsed.events.filter((e) => e.title === 'Daily Habit').length;
+  const weeklyCount = parsed.events.filter((e) => e.title === 'Old Weekly Sync').length;
+  const monthlyCount = parsed.events.filter((e) => e.title === 'Monthly Invoice').length;
+
+  assert.ok(dailyCount >= 30, `Expected ongoing daily occurrences, got ${dailyCount}`);
+  assert.ok(weeklyCount >= 4, `Expected ongoing weekly occurrences, got ${weeklyCount}`);
+  assert.ok(monthlyCount >= 1, `Expected ongoing monthly occurrences, got ${monthlyCount}`);
+});
+
+test('JSON connector supports nested dot-path fields in inspect and fetch', async () => {
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        results: [
+          {
+            id: 101,
+            title: 'Nested API Issue',
+            meta: { dueDate: '2026-12-28', state: 'open' }
+          }
+        ]
+      })
+    );
+  });
+  await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const addr = srv.address();
+  const url = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}/issues`;
+
+  try {
+    const inspected = await inspectJsonUrl(url);
+    assert.ok(inspected.fields.includes('meta.dueDate'));
+    assert.ok(inspected.fields.includes('meta.state'));
+
+    const items = await fetchJsonItems(
+      {
+        id: 'nested',
+        type: 'json',
+        name: 'Nested API',
+        enabled: true,
+        url,
+        arrayPath: 'results',
+        mapping: {
+          titleField: 'title',
+          dateField: 'meta.dueDate',
+          statusField: 'meta.state',
+          doneValues: ['closed']
+        }
+      },
+      'Asia/Makassar'
+    );
+    assert.equal(items.length, 1);
+    assert.equal(items[0].dueDate, '2026-12-28');
+    assert.equal(items[0].status, 'open');
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+});
+
+test('formatWhatsAppJid handles Indonesian, international, and group formats', () => {
+  assert.equal(formatWhatsAppJid('08123456789', '62'), '628123456789@s.whatsapp.net');
+  assert.equal(formatWhatsAppJid('8123456789', '62'), '628123456789@s.whatsapp.net');
+  assert.equal(formatWhatsAppJid('+1 (555) 234-5678', '1'), '15552345678@s.whatsapp.net');
+  assert.equal(formatWhatsAppJid('819012345678', '81'), '819012345678@s.whatsapp.net');
+  assert.equal(formatWhatsAppJid('120363000000@g.us', '62'), '120363000000@g.us');
+});
+
+test('server exposes /api/health and blocks DNS-rebinding Host headers', async () => {
+  const app = await startWebServer({ port: 0, host: '127.0.0.1' });
+  try {
+    const healthRes = await fetch(`${app.url}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = (await healthRes.json()) as { ok: boolean; status: string };
+    assert.equal(healthJson.ok, true);
+    assert.equal(healthJson.status, 'healthy');
+
+    // Test invalid Host header via raw Node http.request
+    const portNum = new URL(app.url).port;
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: Number(portNum),
+          path: '/api/status',
+          method: 'GET',
+          headers: { Host: 'attacker.example:3456' }
+        },
+        (res) => resolve(res.statusCode ?? 0)
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(status, 403);
+  } finally {
+    await new Promise<void>((resolve) => app.server.close(() => resolve()));
   }
 });

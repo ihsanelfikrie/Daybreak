@@ -113,6 +113,23 @@ async function fetchJsonPayload(url: string, headers?: Record<string, string>): 
   }
 }
 
+function collectFlattenedFields(
+  obj: Record<string, unknown>,
+  prefix = '',
+  depth = 0
+): string[] {
+  const keys: string[] = [];
+  for (const [k, v] of Object.entries(obj)) {
+    const path = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && !Array.isArray(v) && depth < 2) {
+      keys.push(...collectFlattenedFields(v as Record<string, unknown>, path, depth + 1));
+    } else {
+      keys.push(path);
+    }
+  }
+  return keys;
+}
+
 export async function inspectJsonUrl(
   url: string,
   arrayPath?: string,
@@ -122,7 +139,7 @@ export async function inspectJsonUrl(
   const { path, records } = locateRecordArray(payload, arrayPath);
   const fieldsSet = new Set<string>();
   for (const r of records.slice(0, 10)) {
-    for (const k of Object.keys(r)) {
+    for (const k of collectFlattenedFields(r)) {
       fieldsSet.add(k);
     }
   }
@@ -154,23 +171,25 @@ export async function fetchJsonItems(
 
   const items: NormalizedItem[] = [];
   records.forEach((rec, idx) => {
-    const rawTitle = rec[connector.mapping.titleField];
+    const rawTitle = getByPath(rec, connector.mapping.titleField);
     const title = rawTitle !== undefined && rawTitle !== null ? String(rawTitle).trim() : '';
     if (!title) return;
 
-    const dueDate = parseFlexibleDate(rec[connector.mapping.dateField], true, timezone);
+    const dueDate = parseFlexibleDate(getByPath(rec, connector.mapping.dateField), true, timezone);
     if (!dueDate) return;
 
-    const rawStatus = connector.mapping.statusField ? rec[connector.mapping.statusField] : undefined;
+    const rawStatus = connector.mapping.statusField
+      ? getByPath(rec, connector.mapping.statusField)
+      : undefined;
     const status = rawStatus !== undefined && rawStatus !== null ? String(rawStatus).trim() : '';
     const isDone = status ? doneSet.has(status.toLowerCase()) : false;
 
     const submittedDate = connector.mapping.submittedDateField
-      ? parseFlexibleDate(rec[connector.mapping.submittedDateField], true, timezone) ?? undefined
+      ? parseFlexibleDate(getByPath(rec, connector.mapping.submittedDateField), true, timezone) ?? undefined
       : undefined;
 
-    const rawNotes = connector.mapping.notesField ? rec[connector.mapping.notesField] : undefined;
-    const rawUrl = connector.mapping.urlField ? rec[connector.mapping.urlField] : undefined;
+    const rawNotes = connector.mapping.notesField ? getByPath(rec, connector.mapping.notesField) : undefined;
+    const rawUrl = connector.mapping.urlField ? getByPath(rec, connector.mapping.urlField) : undefined;
 
     items.push({
       id: `${connector.id}:${String(rec.id ?? idx)}`,
