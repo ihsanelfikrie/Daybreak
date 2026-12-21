@@ -28,7 +28,7 @@ export interface WhatsAppSnapshot {
   hasSavedSession: boolean;
 }
 
-export function formatWhatsAppJid(targetPhone: string, defaultCountryCode = '62', selfJid?: string): string {
+export function formatWhatsAppJid(targetPhone: string, defaultCountryCode = '', selfJid?: string): string {
   const trimmed = targetPhone.trim();
   if (!trimmed) {
     if (!selfJid) {
@@ -41,8 +41,13 @@ export function formatWhatsAppJid(targetPhone: string, defaultCountryCode = '62'
     return trimmed;
   }
   let digits = trimmed.replace(/\D/g, '');
-  const cc = (defaultCountryCode || '62').replace(/\D/g, '') || '62';
+  const cc = (defaultCountryCode || '').replace(/\D/g, '');
   if (digits.startsWith('0')) {
+    if (!cc) {
+      throw new Error(
+        'Nomor dimulai dengan 0 namun Kode Negara Default kosong. Gunakan format internasional (+62..., +1...) atau isi Kode Negara Default.'
+      );
+    }
     digits = cc + digits.slice(1);
   } else if (cc === '62' && digits.startsWith('8')) {
     digits = cc + digits;

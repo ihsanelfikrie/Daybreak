@@ -292,6 +292,7 @@ interface RawNotionBlockList {
     id: string;
     type: string;
     child_database?: { title?: string };
+    link_to_page?: { type?: string; database_id?: string };
   }>;
 }
 
@@ -331,12 +332,14 @@ export async function inspectNotionLink(
     if (msg.includes('404') || msg.includes('object_not_found') || msg.includes('validation_error')) {
       try {
         const blocks = await notionFetch<RawNotionBlockList>(`/blocks/${extractedId}/children?page_size=50`, token);
-        const childDbs = (blocks.results ?? [])
-          .filter((b) => b.type === 'child_database')
-          .map((b) => ({
-            id: b.id,
-            title: b.child_database?.title || 'Untitled Database'
-          }));
+        const childDbs: Array<{ id: string; title: string }> = [];
+        for (const b of blocks.results ?? []) {
+          if (b.type === 'child_database') {
+            childDbs.push({ id: b.id, title: b.child_database?.title || 'Untitled Database' });
+          } else if (b.type === 'link_to_page' && b.link_to_page?.type === 'database_id' && b.link_to_page.database_id) {
+            childDbs.push({ id: b.link_to_page.database_id, title: 'Linked Database' });
+          }
+        }
 
         if (childDbs.length === 0) {
           throw err;

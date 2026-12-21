@@ -558,3 +558,33 @@ test('PATCH /api/connectors keeps id/type immutable and PUT /api/config guards m
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('scheduler coalesces concurrent runSync calls and WhatsApp rejects ambiguous 0-prefix without CC', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'daybreak-coalesce-'));
+  const prevHome = process.env.DAYBREAK_HOME;
+  process.env.DAYBREAK_HOME = tmpDir;
+
+  try {
+    const sched = new DaybreakScheduler();
+    const runs = await Promise.all([
+      sched.runSync({ notify: false }),
+      sched.runSync({ notify: false }),
+      sched.runSync({ notify: false }),
+      sched.runSync({ notify: false }),
+      sched.runSync({ notify: false })
+    ]);
+    assert.equal(runs.length, 5);
+    for (const r of runs) {
+      assert.ok(r.audit.generatedAt);
+    }
+
+    assert.throws(
+      () => formatWhatsAppJid('07700900123', ''),
+      /Nomor dimulai dengan 0/
+    );
+  } finally {
+    if (prevHome === undefined) delete process.env.DAYBREAK_HOME;
+    else process.env.DAYBREAK_HOME = prevHome;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

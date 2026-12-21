@@ -455,7 +455,9 @@ function renderMappingUI(type, result) {
     const existing = appState.editingConnectorId
       ? (appState.config?.connectors || []).find((c) => c.id === appState.editingConnectorId)
       : null;
-    if (existing?.name) $('connNameInput').value = existing.name;
+    if (existing?.name && existing.databaseId === result.databaseId) {
+      $('connNameInput').value = existing.name;
+    }
 
     const optHtml = (selected, includeNone = false) => {
       const none = includeNone ? `<option value="">(${tMsg('Tidak dipakai', 'Unused')})</option>` : '';
@@ -635,7 +637,7 @@ function renderMappingUI(type, result) {
 
 function renderSampleTable(container, rows) {
   if (!rows || rows.length === 0) {
-    container.innerHTML = '<div class="empty-state" style="padding:10px;">Belum ada baris preview.</div>';
+    container.innerHTML = `<div class="empty-state" style="padding:10px;">${tMsg('Belum ada baris preview.', 'No preview rows available.')}</div>`;
     return;
   }
   const cols = Array.from(new Set(rows.flatMap((r) => Object.keys(r)))).slice(0, 6);
@@ -672,7 +674,13 @@ window.editConnector = (id) => {
     $('jsonUrlInput').value = c.url || '';
     $('jsonPathInput').value = c.arrayPath || '';
   }
-  showToast(`Mode edit untuk "${c.name}". Klik "Periksa & Baca Link" untuk memperbarui kolom.`, 'info');
+  showToast(
+    tMsg(
+      `Mode edit untuk "${c.name}". Klik "Periksa & Baca Link" untuk memperbarui kolom.`,
+      `Editing "${c.name}". Click "Inspect Link" to update columns.`
+    ),
+    'info'
+  );
 };
 
 window.toggleConnector = async (id, enabled) => {
@@ -680,7 +688,7 @@ window.toggleConnector = async (id, enabled) => {
     const res = await api(`/api/connectors/${encodeURIComponent(id)}`, 'PATCH', { enabled });
     appState.config = res.config;
     renderSavedConnectors();
-    showToast('Status koneksi diperbarui.', 'success');
+    showToast(tMsg('Status koneksi diperbarui.', 'Connector status updated.'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -692,7 +700,7 @@ window.deleteConnector = async (id) => {
     appState.config = res.config;
     renderSavedConnectors();
     renderDashboard();
-    showToast('Koneksi dihapus.', 'success');
+    showToast(tMsg('Koneksi dihapus.', 'Connector removed.'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -709,12 +717,12 @@ async function runSync(notify = false) {
       const okCount = (res.deliveries || []).filter((d) => d.ok).length;
       const failMsgs = (res.deliveries || []).filter((d) => !d.ok).map((d) => `${d.channel}: ${d.error}`);
       if (failMsgs.length > 0) {
-        showToast(`Terkirim ${okCount}, gagal: ${failMsgs.join('; ')}`, 'error');
+        showToast(tMsg(`Terkirim ${okCount}, gagal: ${failMsgs.join('; ')}`, `Sent ${okCount}, failed: ${failMsgs.join('; ')}`), 'error');
       } else {
-        showToast(`Sync & kirim notifikasi berhasil (${okCount} channel).`, 'success');
+        showToast(tMsg(`Sync & kirim notifikasi berhasil (${okCount} channel).`, `Synced & notified (${okCount} channel(s)).`), 'success');
       }
     } else {
-      showToast('Sinkronisasi selesai!', 'success');
+      showToast(tMsg('Sinkronisasi selesai!', 'Sync completed!'), 'success');
     }
   } catch (err) {
     showToast(err.message, 'error');
@@ -784,9 +792,9 @@ $('syncNotifyBtn').addEventListener('click', () => runSync(true));
 $('copyDigestBtn').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText($('digestPreview').textContent);
-    showToast('Ringkasan disalin ke clipboard!', 'success');
+    showToast(tMsg('Ringkasan disalin ke clipboard!', 'Digest copied to clipboard!'), 'success');
   } catch {
-    showToast('Gagal menyalin otomatis.', 'error');
+    showToast(tMsg('Gagal menyalin otomatis.', 'Failed to copy automatically.'), 'error');
   }
 });
 
@@ -830,7 +838,7 @@ document.querySelectorAll('.preset-btn').forEach((btn) => {
       $('scheduleTimesInput').value = '09:00, 17:00';
       $('catchupMinutesInput').value = '120';
     }
-    showToast('Preset diterapkan! Klik Simpan Aturan & Jadwal untuk menyimpan.', 'info');
+    showToast(tMsg('Preset diterapkan! Klik Simpan Aturan & Jadwal untuk menyimpan.', 'Preset applied! Click Save Schedule & Rules to persist.'), 'info');
   });
 });
 
@@ -856,7 +864,7 @@ $('inspectLinkBtn').addEventListener('click', async () => {
     const res = await api('/api/connectors/inspect', 'POST', payload);
     appState.lastInspect = { type, payload, result: res.result };
     renderMappingUI(type, res.result);
-    showToast('Link berhasil dibaca! Cek pemetaan kolom di bawah.', 'success');
+    showToast(tMsg('Link berhasil dibaca! Cek pemetaan kolom di bawah.', 'Link inspected! Review column mappings below.'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -935,13 +943,15 @@ $('saveConnectorBtn').addEventListener('click', async () => {
   try {
     if (appState.editingConnectorId) {
       connector.id = appState.editingConnectorId;
+      const prev = (appState.config?.connectors || []).find((c) => c.id === appState.editingConnectorId);
+      if (prev) connector.enabled = prev.enabled;
     }
     const res = await api('/api/connectors', 'POST', { connector, saveGlobalNotionToken });
     appState.config = res.config;
     appState.editingConnectorId = null;
     $('inspectResultBox').classList.add('hidden');
     renderSavedConnectors();
-    showToast('Koneksi disimpan! Mengambil data...', 'success');
+    showToast(tMsg('Koneksi disimpan! Mengambil data...', 'Connector saved! Syncing data...'), 'success');
     await runSync(false);
     switchTab('dashboard');
   } catch (err) {
@@ -963,7 +973,7 @@ $('waDisconnectBtn').addEventListener('click', async () => {
   try {
     const res = await api('/api/notifiers/whatsapp/disconnect', 'POST', { clearSession: true });
     renderWhatsAppState(res.whatsapp);
-    showToast('Sesi WhatsApp diputus.', 'success');
+    showToast(tMsg('Sesi WhatsApp diputus.', 'WhatsApp session disconnected.'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -973,9 +983,9 @@ $('waTestBtn').addEventListener('click', async () => {
   try {
     await api('/api/notifiers/whatsapp/test', 'POST', {
       targetPhone: $('waTargetInput').value.trim(),
-      defaultCountryCode: $('waCountryCodeInput').value.trim() || '62'
+      defaultCountryCode: $('waCountryCodeInput').value.trim()
     });
-    showToast('Pesan tes WhatsApp terkirim!', 'success');
+    showToast(tMsg('Pesan tes WhatsApp terkirim!', 'WhatsApp test message sent!'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -986,7 +996,7 @@ $('tgVerifyBtn').addEventListener('click', async () => {
   try {
     const res = await api('/api/notifiers/telegram/verify', 'POST', { botToken: $('tgTokenInput').value.trim() });
     $('tgBotBadge').textContent = `@${res.bot.username || res.bot.firstName}`;
-    showToast(`Bot terverifikasi: @${res.bot.username}`, 'success');
+    showToast(tMsg(`Bot terverifikasi: @${res.bot.username}`, `Bot verified: @${res.bot.username}`), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -997,7 +1007,7 @@ $('tgDetectChatBtn').addEventListener('click', async () => {
     const res = await api('/api/notifiers/telegram/detect-chat', 'POST', { botToken: $('tgTokenInput').value.trim() });
     const box = $('tgDetectedChats');
     if (!res.chats || res.chats.length === 0) {
-      box.innerHTML = '<div class="empty-state">Belum ada chat masuk. Kirim /start ke botmu di Telegram lalu klik lagi.</div>';
+      box.innerHTML = `<div class="empty-state">${tMsg('Belum ada chat masuk. Kirim /start ke botmu di Telegram lalu klik lagi.', 'No chats found yet. Send /start to your bot in Telegram and click again.')}</div>`;
       return;
     }
     box.innerHTML = res.chats
@@ -1008,7 +1018,7 @@ $('tgDetectChatBtn').addEventListener('click', async () => {
     box.querySelectorAll('.chat-pick-btn').forEach((b) => {
       b.addEventListener('click', () => {
         $('tgChatIdInput').value = b.dataset.chat;
-        showToast(`Chat ID ${b.dataset.chat} dipilih.`, 'success');
+        showToast(tMsg(`Chat ID ${b.dataset.chat} dipilih.`, `Selected Chat ID ${b.dataset.chat}.`), 'success');
       });
     });
   } catch (err) {
@@ -1022,7 +1032,7 @@ $('tgTestBtn').addEventListener('click', async () => {
       botToken: $('tgTokenInput').value.trim(),
       chatId: $('tgChatIdInput').value.trim()
     });
-    showToast('Pesan tes Telegram terkirim!', 'success');
+    showToast(tMsg('Pesan tes Telegram terkirim!', 'Telegram test message sent!'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -1031,7 +1041,7 @@ $('tgTestBtn').addEventListener('click', async () => {
 $('desktopTestBtn').addEventListener('click', async () => {
   try {
     await api('/api/notifiers/desktop/test', 'POST', {});
-    showToast('Notifikasi desktop dipicu!', 'success');
+    showToast(tMsg('Notifikasi desktop dipicu!', 'Desktop notification triggered!'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -1044,7 +1054,7 @@ $('saveChannelsBtn').addEventListener('click', async () => {
         whatsapp: {
           enabled: $('waEnabledInput').checked,
           targetPhone: $('waTargetInput').value.trim(),
-          defaultCountryCode: $('waCountryCodeInput').value.trim() || '62'
+          defaultCountryCode: $('waCountryCodeInput').value.trim()
         },
         telegram: {
           enabled: $('tgEnabledInput').checked,
@@ -1057,7 +1067,7 @@ $('saveChannelsBtn').addEventListener('click', async () => {
       }
     });
     appState.config = res.config;
-    showToast('Pengaturan notifikasi disimpan!', 'success');
+    showToast(tMsg('Pengaturan notifikasi disimpan!', 'Notification settings saved!'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -1083,7 +1093,7 @@ $('saveSettingsBtn').addEventListener('click', async () => {
       urgentThresholdDays: Number($('urgentDaysInput').value)
     });
     appState.config = res.config;
-    showToast('Jadwal & aturan disimpan!', 'success');
+    showToast(tMsg('Jadwal & aturan disimpan!', 'Schedule & rules saved!'), 'success');
     const st = await api('/api/status');
     appState.workday = st.workday;
     renderDashboard();

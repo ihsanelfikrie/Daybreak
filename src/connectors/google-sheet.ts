@@ -132,7 +132,7 @@ async function fetchCsvRows(
       if (body.length > 10_000_000) {
         throw new Error('Ukuran Google Sheet terlalu besar (> 10 MB).');
       }
-      if (body.trim().startsWith('<!DOCTYPE html') || body.includes('accounts.google.com')) {
+      if (/^\s*<!doctype\s+html/i.test(body) || body.includes('accounts.google.com')) {
         throw new Error(
           'Google Sheet bersifat privat. Ubah akses Share menjadi "Anyone with the link (Viewer)" terlebih dahulu.'
         );
@@ -247,6 +247,10 @@ export async function fetchGoogleSheetItems(
       .filter(Boolean)
   );
 
+  const normalizedStartFilter = connector.startDateFilter
+    ? parseFlexibleDate(connector.startDateFilter, connector.preferDMY, timezone)
+    : null;
+
   const items: NormalizedItem[] = [];
   for (let i = 1; i < rows.length; i += 1) {
     const r = rows[i];
@@ -257,7 +261,7 @@ export async function fetchGoogleSheetItems(
     const dueDate = parseFlexibleDate(rawDate, connector.preferDMY, timezone);
     if (!dueDate) continue;
 
-    if (connector.startDateFilter && dueDate < connector.startDateFilter) {
+    if (normalizedStartFilter && dueDate < normalizedStartFilter) {
       continue;
     }
 

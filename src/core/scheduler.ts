@@ -22,50 +22,60 @@ function hhmmToMinutes(hhmm: string): number | null {
 
 export class DaybreakScheduler extends EventEmitter {
   private timer: NodeJS.Timeout | null = null;
-  private isSyncing = false;
+  private activeSyncPromise: Promise<SyncRunResult> | null = null;
 
   async runSync(options: { notify?: boolean; slotKey?: string } = {}): Promise<SyncRunResult> {
-    if (this.isSyncing) {
-      throw new Error('Sinkronisasi sedang berjalan, tunggu sebentar.');
+    if (this.activeSyncPromise) {
+      if (!options.notify) {
+        return this.activeSyncPromise;
+      }
+      await this.activeSyncPromise.catch(() => {});
     }
-    this.isSyncing = true;
-    this.emit('log', 'Menjalankan sinkronisasi sumber data...');
 
+    const runPromise = this.executeSync(options);
+    this.activeSyncPromise = runPromise;
     try {
-      const config = loadConfig();
-      const { items, sourceStatuses } = await fetchAllConnectors(config);
-      const audit = bucketItems(items, sourceStatuses, config, new Date());
-      saveAuditSnapshots(audit);
+      return await runPromise;
+    } finally {
+      if (this.activeSyncPromise === runPromise) {
+        this.activeSyncPromise = null;
+      }
+    }
+  }
 
-      let deliveries: NotificationDeliveryResult[] = [];
-      if (options.notify) {
-        deliveries = await dispatchNotifications(audit, config);
-        const anySuccess = deliveries.some((d) => d.ok);
-        if (options.slotKey && anySuccess) {
-          const state = loadState();
-          state.lastSentBySlot[options.slotKey] = new Date().toISOString();
-          // Keep state.json compact by pruning slot records older than 30 days
-          const cutoffMs = Date.now() - 30 * 86_400_000;
-          for (const [k, iso] of Object.entries(state.lastSentBySlot)) {
-            const ts = Date.parse(iso);
-            if (!Number.isNaN(ts) && ts < cutoffMs) {
-              delete state.lastSentBySlot[k];
-            }
-          }
-          state.lastAuditAt = audit.generatedAt;
-          saveState(state);
-        }
-      } else {
+  private async executeSync(options: { notify?: boolean; slotKey?: string }): Promise<SyncRunResult> {
+    this.emit('log', 'Running source sync...');
+
+    const config = loadConfig();
+    const { items, sourceStatuses } = await fetchAllConnectors(config);
+    const audit = bucketItems(items, sourceStatuses, config, new Date());
+    saveAuditSnapshots(audit);
+
+    let deliveries: NotificationDeliveryResult[] = [];
+    if (options.notify) {
+      deliveries = await dispatchNotifications(audit, config);
+      const anySuccess = deliveries.some((d) => d.ok);
+      if (options.slotKey && anySuccess) {
         const state = loadState();
+        state.lastSentBySlot[options.slotKey] = new Date().toISOString();
+        const cutoffMs = Date.now() - 30 * 86_400_000;
+        for (const [k, iso] of Object.entries(state.lastSentBySlot)) {
+          const ts = Date.parse(iso);
+          if (!Number.isNaN(ts) && ts < cutoffMs) {
+            delete state.lastSentBySlot[k];
+          }
+        }
         state.lastAuditAt = audit.generatedAt;
         saveState(state);
       }
-
-      this.emit('audit', { audit, deliveries });
-      return { audit, deliveries };
-    } finally {
-      this.isSyncing = false;
+    } else {
+      const state = loadState();
+      state.lastAuditAt = audit.generatedAt;
+      saveState(state);
     }
+
+    this.emit('audit', { audit, deliveries });
+    return { audit, deliveries };
   }
 
   start(): void {
@@ -87,7 +97,7 @@ export class DaybreakScheduler extends EventEmitter {
   }
 
   async tick(now: Date = new Date()): Promise<void> {
-    if (this.isSyncing) return;
+    if (this.activeSyncPromise) return;
     const config = loadConfig();
     if (config.connectors.filter((c) => c.enabled).length === 0) {
       return;
