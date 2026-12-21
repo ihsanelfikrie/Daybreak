@@ -21,7 +21,8 @@
         <button class="nav-tab active" data-tab="dashboard" data-i18n="tabDashboard">Radar Fokus</button>
         <button class="nav-tab" data-tab="connectors" data-i18n="tabConnectors">Koneksi Link</button>
         <button class="nav-tab" data-tab="channels" data-i18n="tabChannels">Notifikasi</button>
-        <button class="nav-tab" data-tab="settings" data-i18n="tabSettings">Jadwal & Aturan</button>
+        <button class="nav-tab" data-tab="ai" data-i18n="tabAi">AI &amp; MCP</button>
+        <button class="nav-tab" data-tab="settings" data-i18n="tabSettings">Jadwal &amp; Aturan</button>
       </nav>
 
       <div class="topbar-actions">
@@ -49,6 +50,36 @@
               <button class="btn btn-primary" id="startWizardBtn" data-i18n="btnStartSetup">Tambahkan Link Pertama</button>
               <button class="btn btn-secondary" id="goChannelsBtn" data-i18n="btnSetupNotif">Setup WhatsApp / Telegram</button>
             </div>
+          </div>
+        </section>
+
+        <!-- Quick Ask Shortcuts & AI Assistant Bar -->
+        <section class="card ask-card">
+          <div class="card-header" style="margin-bottom: 10px;">
+            <h2 data-i18n="askTitle">Tanya Daybreak (Shortcut Harian)</h2>
+            <span class="badge badge-amber" id="activeAiBadge">Built-in Local</span>
+          </div>
+          <div class="ask-shortcuts" id="askShortcutsRow">
+            <button type="button" class="shortcut-pill" data-shortcut="done_today" data-i18n="scDoneToday">Hari ini apa yang sudah?</button>
+            <button type="button" class="shortcut-pill" data-shortcut="todo_today" data-i18n="scTodoToday">Hari ini apa yang belum?</button>
+            <button type="button" class="shortcut-pill" data-shortcut="in_progress" data-i18n="scInProgress">Hari ini apa yang kukerjakan?</button>
+            <button type="button" class="shortcut-pill" data-shortcut="overdue" data-i18n="scOverdue">Apa pekerjaan yang tertinggal?</button>
+            <button type="button" class="shortcut-pill" data-shortcut="priorities" data-i18n="scPriorities">Apa yang paling mendesak?</button>
+          </div>
+          <div class="ask-input-row">
+            <input type="text" id="askQuestionInput" placeholder="Tanya bebas soal tugasmu hari ini..." />
+            <button type="button" class="btn btn-primary btn-sm" id="askSubmitBtn" data-i18n="btnAsk">Tanya</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="copyAskPromptBtn" data-i18n="btnCopyPrompt">Salin ke AI Chat</button>
+          </div>
+          <div class="ask-answer-box hidden" id="askAnswerBox">
+            <div class="ask-answer-head">
+              <span class="badge badge-info" id="askAnswerMeta">daybreak-builtin</span>
+              <div class="btn-group">
+                <button type="button" class="btn btn-ghost btn-xs" id="copyAnswerBtn" data-i18n="btnCopy">Salin</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="closeAnswerBtn">&times;</button>
+              </div>
+            </div>
+            <pre class="ask-answer-text" id="askAnswerText"></pre>
           </div>
         </section>
 
@@ -313,7 +344,73 @@
         </div>
       </section>
 
-      <!-- TAB 4: SCHEDULE & RULES -->
+      <!-- TAB 4: AI & MCP CONNECT -->
+      <section class="tab-panel" id="tab-ai">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="aiByoTitle">Hubungkan AI Langsung di Aplikasi</h2>
+              <span class="badge badge-neutral" id="aiProviderBadge">local</span>
+            </div>
+            <p class="helper-text" data-i18n="aiByoDesc">Pilih otak AI untuk menjawab shortcut &amp; pertanyaan di Dashboard. Mode Built-in Local berjalan gratis tanpa API key.</p>
+
+            <label class="field">
+              <span data-i18n="lblAiProvider">Provider AI</span>
+              <select id="aiProviderSelect">
+                <option value="local">Built-in Local (Gratis · Tanpa API Key)</option>
+                <option value="openai">OpenAI / ChatGPT / Codex / OpenRouter / Compatible</option>
+                <option value="anthropic">Anthropic Claude (API)</option>
+                <option value="gemini">Google Gemini (API)</option>
+                <option value="ollama">Ollama Lokal (Gratis · Offline)</option>
+              </select>
+            </label>
+
+            <div id="aiRemoteFields" class="hidden">
+              <label class="field" id="aiApiKeyField">
+                <span data-i18n="lblAiApiKey">API Key (tersimpan lokal di ~/.daybreak/config.json)</span>
+                <input type="password" id="aiApiKeyInput" placeholder="sk-... / AIza..." />
+              </label>
+              <label class="field">
+                <span data-i18n="lblAiModel">Model</span>
+                <input type="text" id="aiModelInput" placeholder="gpt-4o-mini / claude-3-5-sonnet-latest / gemini-2.5-flash" />
+              </label>
+              <label class="field hidden" id="aiBaseUrlField">
+                <span data-i18n="lblAiBaseUrl">Base URL (opsional untuk OpenRouter/Groq/Ollama)</span>
+                <input type="url" id="aiBaseUrlInput" placeholder="https://api.openai.com/v1" />
+              </label>
+            </div>
+
+            <div class="btn-group">
+              <button type="button" class="btn btn-primary btn-sm" id="saveAiBtn" data-i18n="btnSaveAi">Simpan Pengaturan AI</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="testAiBtn" data-i18n="btnTestAi">Tes Tanya AI</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="mcpTitle">Sambungkan ke Antigravity, Claude, Codex, &amp; Cursor (MCP)</h2>
+              <span class="badge badge-success">MCP Ready</span>
+            </div>
+            <p class="helper-text" data-i18n="mcpDesc">Tambahkan konfigurasi ini ke AI client milikmu supaya Antigravity, Claude, Codex, atau Cursor bisa langsung baca tugas harianmu lewat tool <code>daybreak_ask</code> &amp; <code>daybreak_daily_brief</code>.</p>
+
+            <div class="type-pills" id="mcpClientPills">
+              <button type="button" class="type-pill active" data-mcp="json">Antigravity / Claude / Cursor</button>
+              <button type="button" class="type-pill" data-mcp="codex">Codex CLI (TOML)</button>
+              <button type="button" class="type-pill" data-mcp="claude-cli">Claude Code CLI</button>
+              <button type="button" class="type-pill" data-mcp="markdown">Context Markdown URL</button>
+            </div>
+
+            <pre class="digest-box" id="mcpSnippetBox">Loading MCP config...</pre>
+
+            <div class="form-actions" style="margin-top: 12px;">
+              <button type="button" class="btn btn-primary btn-sm" id="copyMcpBtn" data-i18n="btnCopyMcp">Salin Config MCP</button>
+              <a class="btn btn-secondary btn-sm" href="/api/export/context.md" target="_blank" data-i18n="btnOpenCtxMd">Buka context.md</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: SCHEDULE & RULES -->
       <section class="tab-panel" id="tab-settings">
         <div class="card settings-card">
           <div class="card-header">

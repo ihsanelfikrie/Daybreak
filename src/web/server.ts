@@ -6,10 +6,13 @@ import { inspectGoogleSheet } from '../connectors/google-sheet.js';
 import { inspectIcalUrl } from '../connectors/ical.js';
 import { inspectJsonUrl } from '../connectors/json-link.js';
 import { inspectNotionLink } from '../connectors/notion.js';
+import { askAssistant, buildCopyablePrompt } from '../core/ai.js';
+import { bucketItems } from '../core/bucketing.js';
 import { getDataDir, loadConfig, loadLastAudit, loadState, saveConfig } from '../core/config.js';
 import { getWorkdayContext } from '../core/dates.js';
+import { buildAiContextMarkdown, QUESTION_SHORTCUTS } from '../core/qa.js';
 import { scheduler } from '../core/scheduler.js';
-import type { ConnectorConfig, DaybreakConfig } from '../core/types.js';
+import type { AiProviderType, ConnectorConfig, DaybreakConfig } from '../core/types.js';
 import { sendDesktopNotification } from '../notifiers/desktop.js';
 import { detectTelegramChats, sendTelegramMessage, verifyTelegramBot } from '../notifiers/telegram.js';
 import { whatsappService } from '../notifiers/whatsapp.js';
@@ -204,7 +207,23 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
                     desktop: { ...current.notifiers.desktop, ...pickObj(n.desktop) }
                   };
                 })()
-              : current.notifiers
+              : current.notifiers,
+          ai:
+            body.ai && typeof body.ai === 'object' && !Array.isArray(body.ai)
+              ? (() => {
+                  const rawAi = body.ai as Record<string, unknown>;
+                  const validProviders: AiProviderType[] = ['local', 'openai', 'anthropic', 'gemini', 'ollama'];
+                  const prov = validProviders.includes(rawAi.provider as AiProviderType)
+                    ? (rawAi.provider as AiProviderType)
+                    : current.ai.provider;
+                  return {
+                    provider: prov,
+                    apiKey: typeof rawAi.apiKey === 'string' ? rawAi.apiKey.trim() : current.ai.apiKey,
+                    model: typeof rawAi.model === 'string' ? rawAi.model.trim() : current.ai.model,
+                    baseUrl: typeof rawAi.baseUrl === 'string' ? rawAi.baseUrl.trim() : current.ai.baseUrl
+                  };
+                })()
+              : current.ai
         };
         const saved = saveConfig(updated);
         sendJson(res, 200, { ok: true, config: saved });
@@ -380,6 +399,87 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         return;
       }
 
+      // Ask Assistant / Quick Question Shortcuts
+      if (method === 'POST' && pathname === '/api/ask') {
+        const body = await readJsonBody(req);
+        const config = loadConfig();
+        const question = String(body.question || 'overview').trim() || 'overview';
+        const forceRefresh = Boolean(body.refresh);
+        let audit = !forceRefresh ? loadLastAudit() : null;
+        if (!audit) {
+          if (config.connectors.some((c) => c.enabled)) {
+            audit = (await scheduler.runSync({ notify: false })).audit;
+          } else {
+            audit = bucketItems([], [], config, new Date());
+          }
+        }
+        const validProviders: AiProviderType[] = ['local', 'openai', 'anthropic', 'gemini', 'ollama'];
+        const overrideProvider = validProviders.includes(body.providerOverride as AiProviderType)
+          ? (body.providerOverride as AiProviderType)
+          : undefined;
+        const result = await askAssistant(audit, config, question, {
+          overrideProvider,
+          allowLocalFallback: body.allowFallback === true
+        });
+        const copyablePrompt = buildCopyablePrompt(audit, config, question);
+        sendJson(res, 200, { ok: true, ...result, copyablePrompt, shortcuts: QUESTION_SHORTCUTS });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/ask/prompt') {
+        const body = await readJsonBody(req);
+        const config = loadConfig();
+        const question = String(body.question || 'Hari ini apa yang belum dan apa yang harus kuprioritaskan?').trim();
+        let audit = loadLastAudit();
+        if (!audit) {
+          audit = config.connectors.some((c) => c.enabled)
+            ? (await scheduler.runSync({ notify: false })).audit
+            : bucketItems([], [], config, new Date());
+        }
+        sendJson(res, 200, {
+          ok: true,
+          prompt: buildCopyablePrompt(audit, config, question),
+          contextMarkdown: buildAiContextMarkdown(audit, config)
+        });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/mcp/config') {
+        const cliEntry = path.resolve(__dirname, '../index.js');
+        const dataDir = getDataDir();
+        const mcpJson = JSON.stringify(
+          {
+            mcpServers: {
+              daybreak: {
+                command: 'node',
+                args: [cliEntry, '--mcp'],
+                env: {
+                  DAYBREAK_HOME: dataDir
+                }
+              }
+            }
+          },
+          null,
+          2
+        );
+        const npxJson = JSON.stringify(
+          {
+            mcpServers: {
+              daybreak: {
+                command: 'npx',
+                args: ['-y', 'daybreak-pa', '--mcp']
+              }
+            }
+          },
+          null,
+          2
+        );
+        const codexToml = `[mcp_servers.daybreak]\ncommand = "node"\nargs = [${JSON.stringify(cliEntry)}, "--mcp"]\n\n[mcp_servers.daybreak.env]\nDAYBREAK_HOME = ${JSON.stringify(dataDir)}`;
+        const claudeCli = `claude mcp add daybreak -- node ${JSON.stringify(cliEntry)} --mcp`;
+        sendJson(res, 200, { ok: true, mcpJson, npxJson, codexToml, claudeCli, cliEntry, dataDir });
+        return;
+      }
+
       // Export snapshots
       if (method === 'GET' && pathname === '/api/export/focus.json') {
         const audit = loadLastAudit();
@@ -390,6 +490,13 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         const audit = loadLastAudit();
         res.writeHead(audit ? 200 : 404, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end(audit?.summaryText ?? 'Belum ada data audit.');
+        return;
+      }
+      if (method === 'GET' && pathname === '/api/export/context.md') {
+        const config = loadConfig();
+        const audit = loadLastAudit() ?? bucketItems([], [], config, new Date());
+        res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
+        res.end(buildAiContextMarkdown(audit, config));
         return;
       }
 

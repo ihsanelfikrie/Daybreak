@@ -3,7 +3,28 @@ const I18N = {
     tabDashboard: 'Radar Fokus',
     tabConnectors: 'Koneksi Link',
     tabChannels: 'Notifikasi',
+    tabAi: 'AI & MCP',
     tabSettings: 'Jadwal & Aturan',
+    askTitle: 'Tanya Daybreak (Shortcut Harian)',
+    scDoneToday: 'Hari ini apa yang sudah?',
+    scTodoToday: 'Hari ini apa yang belum?',
+    scInProgress: 'Hari ini apa yang kukerjakan?',
+    scOverdue: 'Apa pekerjaan yang tertinggal?',
+    scPriorities: 'Apa yang paling mendesak?',
+    btnAsk: 'Tanya',
+    btnCopyPrompt: 'Salin ke AI Chat',
+    aiByoTitle: 'Hubungkan AI Langsung di Aplikasi',
+    aiByoDesc: 'Pilih otak AI untuk menjawab shortcut & pertanyaan di Dashboard. Mode Built-in Local berjalan gratis tanpa API key.',
+    lblAiProvider: 'Provider AI',
+    lblAiApiKey: 'API Key (tersimpan lokal di ~/.daybreak/config.json)',
+    lblAiModel: 'Model',
+    lblAiBaseUrl: 'Base URL (opsional untuk OpenRouter/Groq/Ollama)',
+    btnSaveAi: 'Simpan Pengaturan AI',
+    btnTestAi: 'Tes Tanya AI',
+    mcpTitle: 'Sambungkan ke Antigravity, Claude, Codex, & Cursor (MCP)',
+    mcpDesc: 'Tambahkan konfigurasi ini ke AI client milikmu supaya Antigravity, Claude, Codex, atau Cursor bisa langsung baca tugas harianmu.',
+    btnCopyMcp: 'Salin Config MCP',
+    btnOpenCtxMd: 'Buka context.md',
     btnSync: 'Sync',
     btnSyncNotify: 'Sync & Kirim',
     onboardingPill: 'Setup < 5 Menit · 100% Lokal',
@@ -80,7 +101,28 @@ const I18N = {
     tabDashboard: 'Focus Radar',
     tabConnectors: 'Link Connectors',
     tabChannels: 'Notifications',
+    tabAi: 'AI & MCP',
     tabSettings: 'Schedule & Rules',
+    askTitle: 'Ask Daybreak (Quick Shortcuts)',
+    scDoneToday: 'What have I finished today?',
+    scTodoToday: 'What is still left today?',
+    scInProgress: 'What am I working on today?',
+    scOverdue: 'What tasks are overdue?',
+    scPriorities: 'What should I prioritize first?',
+    btnAsk: 'Ask',
+    btnCopyPrompt: 'Copy for AI Chat',
+    aiByoTitle: 'Connect Your Own AI Inside Daybreak',
+    aiByoDesc: 'Choose which AI answers your dashboard shortcuts and questions. Built-in Local runs free without an API key.',
+    lblAiProvider: 'AI Provider',
+    lblAiApiKey: 'API Key (saved locally in ~/.daybreak/config.json)',
+    lblAiModel: 'Model',
+    lblAiBaseUrl: 'Base URL (optional for OpenRouter/Groq/Ollama)',
+    btnSaveAi: 'Save AI Settings',
+    btnTestAi: 'Test Ask AI',
+    mcpTitle: 'Connect Antigravity, Claude, Codex, & Cursor (MCP)',
+    mcpDesc: 'Add this config to your AI client so Antigravity, Claude, Codex, or Cursor can query your daily tasks directly.',
+    btnCopyMcp: 'Copy MCP Config',
+    btnOpenCtxMd: 'Open context.md',
     btnSync: 'Sync',
     btnSyncNotify: 'Sync & Send',
     onboardingPill: '< 5 Min Setup · 100% Local',
@@ -163,7 +205,9 @@ let appState = {
   selectedType: 'notion',
   lastInspect: null,
   editingConnectorId: null,
-  searchQuery: ''
+  searchQuery: '',
+  mcpSnippets: null,
+  selectedMcpTab: 'json'
 };
 
 const $ = (id) => document.getElementById(id);
@@ -230,6 +274,18 @@ function applyLanguage(lang) {
     const opt6 = rolloverSelect.querySelector('option[value="6"]');
     if (opt0) opt0.textContent = lang === 'en' ? '00:00 (Standard midnight)' : '00:00 (Tengah malam standar)';
     if (opt6) opt6.textContent = lang === 'en' ? '06:00 (Recommended Night Owl)' : '06:00 (Rekomendasi Night Owl)';
+  }
+  const askInput = $('askQuestionInput');
+  if (askInput) {
+    askInput.placeholder =
+      lang === 'en' ? 'Ask anything about your tasks today...' : 'Tanya bebas soal tugasmu hari ini...';
+  }
+  const aiProvSelect = $('aiProviderSelect');
+  if (aiProvSelect) {
+    const optLocal = aiProvSelect.querySelector('option[value="local"]');
+    const optOllama = aiProvSelect.querySelector('option[value="ollama"]');
+    if (optLocal) optLocal.textContent = lang === 'en' ? 'Built-in Local (Free · No API Key)' : 'Built-in Local (Gratis · Tanpa API Key)';
+    if (optOllama) optOllama.textContent = lang === 'en' ? 'Local Ollama (Free · Offline)' : 'Ollama Lokal (Gratis · Offline)';
   }
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
@@ -441,7 +497,7 @@ function populateFormsFromConfig() {
   $('notionTokenInput').value = c.notionToken || '';
   $('waEnabledInput').checked = Boolean(c.notifiers?.whatsapp?.enabled);
   $('waTargetInput').value = c.notifiers?.whatsapp?.targetPhone || '';
-  $('waCountryCodeInput').value = c.notifiers?.whatsapp?.defaultCountryCode || '62';
+  $('waCountryCodeInput').value = c.notifiers?.whatsapp?.defaultCountryCode ?? '';
 
   $('tgEnabledInput').checked = Boolean(c.notifiers?.telegram?.enabled);
   $('tgTokenInput').value = c.notifiers?.telegram?.botToken || '';
@@ -454,6 +510,39 @@ function populateFormsFromConfig() {
   $('catchupMinutesInput').value = String(c.missedCatchupMinutes ?? 180);
   $('radarDaysInput').value = String(c.radarDaysAhead ?? 4);
   $('urgentDaysInput').value = String(c.urgentThresholdDays ?? 3);
+
+  const ai = c.ai || { provider: 'local', apiKey: '', model: '', baseUrl: '' };
+  $('aiProviderSelect').value = ai.provider || 'local';
+  $('aiApiKeyInput').value = ai.apiKey || '';
+  $('aiModelInput').value = ai.model || '';
+  $('aiBaseUrlInput').value = ai.baseUrl || '';
+  updateAiFormVisibility();
+}
+
+function updateAiFormVisibility() {
+  const prov = $('aiProviderSelect').value;
+  $('activeAiBadge').textContent = prov === 'local' ? 'Built-in Local' : prov.toUpperCase();
+  $('aiProviderBadge').textContent = prov;
+  $('aiRemoteFields').classList.toggle('hidden', prov === 'local');
+  $('aiApiKeyField').classList.toggle('hidden', prov === 'local' || prov === 'ollama');
+  $('aiBaseUrlField').classList.toggle('hidden', prov !== 'openai' && prov !== 'ollama');
+
+  if (!$('aiModelInput').value) {
+    if (prov === 'openai') $('aiModelInput').placeholder = 'gpt-4o-mini';
+    else if (prov === 'anthropic') $('aiModelInput').placeholder = 'claude-3-5-sonnet-latest';
+    else if (prov === 'gemini') $('aiModelInput').placeholder = 'gemini-2.5-flash';
+    else if (prov === 'ollama') $('aiModelInput').placeholder = 'llama3.2';
+  }
+}
+
+function renderMcpSnippet() {
+  const s = appState.mcpSnippets;
+  if (!s) return;
+  const tab = appState.selectedMcpTab;
+  if (tab === 'json') $('mcpSnippetBox').textContent = s.mcpJson;
+  else if (tab === 'codex') $('mcpSnippetBox').textContent = s.codexToml;
+  else if (tab === 'claude-cli') $('mcpSnippetBox').textContent = s.claudeCli;
+  else $('mcpSnippetBox').textContent = `${window.location.origin}/api/export/context.md`;
 }
 
 function renderMappingUI(type, result) {
@@ -798,7 +887,153 @@ async function init() {
   if (hasEnabled && (!lastAt || Date.now() - lastAt > 15 * 60_000)) {
     void runSync(false);
   }
+
+  try {
+    appState.mcpSnippets = await api('/api/mcp/config');
+    renderMcpSnippet();
+  } catch {
+    // Non-fatal
+  }
 }
+
+async function runAsk(questionText) {
+  const q = (questionText || '').trim() || 'overview';
+  const btn = $('askSubmitBtn');
+  btn.disabled = true;
+  try {
+    const res = await api('/api/ask', 'POST', { question: q, allowFallback: true });
+    $('askAnswerBox').classList.remove('hidden');
+    const metaLabel = res.usedFallback
+      ? `${res.model} (fallback: ${res.fallbackNote})`
+      : `${res.provider} · ${res.model}`;
+    $('askAnswerMeta').textContent = metaLabel;
+    $('askAnswerText').textContent = res.answer;
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.querySelectorAll('#askShortcutsRow .shortcut-pill').forEach((pill) => {
+  pill.addEventListener('click', () => {
+    const id = pill.dataset.shortcut;
+    $('askQuestionInput').value = pill.textContent;
+    void runAsk(id);
+  });
+});
+
+$('askSubmitBtn').addEventListener('click', () => {
+  void runAsk($('askQuestionInput').value);
+});
+
+$('askQuestionInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    void runAsk($('askQuestionInput').value);
+  }
+});
+
+$('copyAskPromptBtn').addEventListener('click', async () => {
+  try {
+    const q =
+      $('askQuestionInput').value.trim() ||
+      tMsg(
+        'Hari ini apa yang sudah, apa yang belum, apa yang sedang kukerjakan, dan apa yang tertinggal?',
+        'What have I finished today, what is unfinished, what am I working on, and what is overdue?'
+      );
+    const res = await api('/api/ask/prompt', 'POST', { question: q });
+    await navigator.clipboard.writeText(res.prompt);
+    showToast(
+      tMsg(
+        'Konteks + pertanyaan disalin! Tinggal paste ke Antigravity / ChatGPT / Claude.',
+        'Context + question copied! Paste directly into Antigravity / ChatGPT / Claude.'
+      ),
+      'success'
+    );
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('copyAnswerBtn').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('askAnswerText').textContent);
+    showToast(tMsg('Jawaban disalin!', 'Answer copied!'), 'success');
+  } catch {
+    showToast(tMsg('Gagal menyalin otomatis.', 'Failed to copy.'), 'error');
+  }
+});
+
+$('closeAnswerBtn').addEventListener('click', () => {
+  $('askAnswerBox').classList.add('hidden');
+});
+
+$('aiProviderSelect').addEventListener('change', updateAiFormVisibility);
+
+$('saveAiBtn').addEventListener('click', async () => {
+  try {
+    const res = await api('/api/config', 'PUT', {
+      ai: {
+        provider: $('aiProviderSelect').value,
+        apiKey: $('aiApiKeyInput').value.trim(),
+        model: $('aiModelInput').value.trim(),
+        baseUrl: $('aiBaseUrlInput').value.trim()
+      }
+    });
+    appState.config = res.config;
+    updateAiFormVisibility();
+    showToast(tMsg('Pengaturan AI disimpan!', 'AI settings saved!'), 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('testAiBtn').addEventListener('click', async () => {
+  const btn = $('testAiBtn');
+  btn.disabled = true;
+  try {
+    await api('/api/config', 'PUT', {
+      ai: {
+        provider: $('aiProviderSelect').value,
+        apiKey: $('aiApiKeyInput').value.trim(),
+        model: $('aiModelInput').value.trim(),
+        baseUrl: $('aiBaseUrlInput').value.trim()
+      }
+    });
+    const res = await api('/api/ask', 'POST', { question: 'todo_today', allowFallback: false });
+    showToast(
+      tMsg(`Tes AI sukses (${res.provider} · ${res.model})!`, `AI test passed (${res.provider} · ${res.model})!`),
+      'success'
+    );
+    $('askAnswerBox').classList.remove('hidden');
+    $('askAnswerMeta').textContent = `${res.provider} · ${res.model}`;
+    $('askAnswerText').textContent = res.answer;
+    switchTab('dashboard');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.querySelectorAll('#mcpClientPills .type-pill').forEach((pill) => {
+  pill.addEventListener('click', () => {
+    appState.selectedMcpTab = pill.dataset.mcp;
+    document.querySelectorAll('#mcpClientPills .type-pill').forEach((p) => p.classList.remove('active'));
+    pill.classList.add('active');
+    renderMcpSnippet();
+  });
+});
+
+$('copyMcpBtn').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('mcpSnippetBox').textContent);
+    showToast(tMsg('Config MCP disalin ke clipboard!', 'MCP config copied to clipboard!'), 'success');
+  } catch {
+    showToast(tMsg('Gagal menyalin otomatis.', 'Failed to copy.'), 'error');
+  }
+});
 
 document.querySelectorAll('.nav-tab').forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));

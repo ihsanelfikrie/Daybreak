@@ -132,8 +132,13 @@ export function bucketItems(
   const ctx = getWorkdayContext(now, config.timezone, config.workdayRolloverHour);
   const overdue: BucketedItem[] = [];
   const today: BucketedItem[] = [];
+  const inProgress: BucketedItem[] = [];
+  const completedToday: BucketedItem[] = [];
   const upcomingRadar: BucketedItem[] = [];
   const completedNear: BucketedItem[] = [];
+
+  const isInProgressStatus = (status: string): boolean =>
+    /sedang|progress|working|doing|pekerjaan hari ini|active|dikerjakan|wip/i.test(status);
 
   for (const item of items) {
     if (!item.dueDate) {
@@ -144,15 +149,24 @@ export function bucketItems(
     const prettyDate = formatPrettyDate(item.dueDate, config.language, true);
 
     if (item.isDone) {
+      const doneItem: BucketedItem = {
+        ...item,
+        prettyDate,
+        diffWorkday,
+        diffCalendar,
+        badge:
+          diffWorkday === 0
+            ? config.language === 'id'
+              ? 'Hari Ini'
+              : 'Today'
+            : `H-${diffCalendar}`,
+        isUrgent: false
+      };
+      if (diffWorkday === 0) {
+        completedToday.push(doneItem);
+      }
       if (diffCalendar >= 0 && diffCalendar <= config.radarDaysAhead) {
-        completedNear.push({
-          ...item,
-          prettyDate,
-          diffWorkday,
-          diffCalendar,
-          badge: diffCalendar === 0 ? (config.language === 'id' ? 'Hari Ini' : 'Today') : `H-${diffCalendar}`,
-          isUrgent: false
-        });
+        completedNear.push(doneItem);
       }
       continue;
     }
@@ -179,6 +193,26 @@ export function bucketItems(
         config.language === 'id'
           ? `Mepet (<= H-${config.urgentThresholdDays})`
           : `Due soon (<= ${config.urgentThresholdDays}d)`;
+    }
+
+    if (isInProgressStatus(item.status)) {
+      const ipBadge =
+        diffWorkday < 0
+          ? `H+${Math.abs(diffWorkday)}`
+          : diffWorkday === 0
+          ? config.language === 'id'
+            ? 'HARI INI'
+            : 'TODAY'
+          : `H-${diffCalendar}`;
+      inProgress.push({
+        ...item,
+        prettyDate,
+        diffWorkday,
+        diffCalendar,
+        badge: ipBadge,
+        isUrgent,
+        urgentReason
+      });
     }
 
     if (diffWorkday < 0) {
@@ -217,6 +251,8 @@ export function bucketItems(
 
   overdue.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title));
   today.sort((a, b) => Number(b.isUrgent) - Number(a.isUrgent) || a.title.localeCompare(b.title));
+  inProgress.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title));
+  completedToday.sort((a, b) => a.title.localeCompare(b.title));
   upcomingRadar.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title));
   completedNear.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
@@ -234,6 +270,8 @@ export function bucketItems(
     isLateNightSession: ctx.isLateNightSession,
     overdue,
     today,
+    inProgress,
+    completedToday,
     upcomingRadar,
     completedNear,
     urgentCount,

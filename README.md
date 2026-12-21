@@ -56,9 +56,17 @@ Your browser will automatically open **`http://localhost:3456`** with the guided
 | :--- | :--- |
 | `daybreak` | Start Web UI (`http://localhost:3456`) + background scheduler |
 | `daybreak --audit` | Sync all links once, save `daily_focus.json`/`.txt`, print summary, exit |
+| `daybreak --ask "<q>"` | Ask Daybreak about today's done, unfinished, in-progress, or overdue tasks |
+| `daybreak --mcp` | Run as a local stdio MCP server for Antigravity, Claude, Codex, or Cursor |
 | `daybreak --send` | Sync and immediately dispatch enabled notifications, then exit |
 | `daybreak --daemon` | Run scheduler + Web API headlessly without opening a browser |
 | `daybreak --port 4000` | Use a custom port |
+
+### Ask Daybreak & Bring Your Own AI (Antigravity, Claude, Codex, ChatGPT, Ollama)
+- **Built-in Quick Shortcuts:** Click shortcuts directly on the dashboard (*"What have I finished today?"*, *"What is still left?"*, *"What am I working on?"*, *"What tasks are overdue?"*) — works free and offline out of the box.
+- **Connect Inside App:** Open the **AI & MCP** tab to connect **OpenAI / ChatGPT / OpenRouter**, **Anthropic Claude**, **Google Gemini**, or local **Ollama**.
+- **Connect via MCP (`daybreak --mcp`):** Copy ready-made MCP configs in the **AI & MCP** tab to wire Daybreak directly into **Antigravity**, **Claude Desktop**, **Claude Code**, **Codex CLI**, or **Cursor**.
+- **Zero-API Copy Prompt:** Click **Copy for AI Chat** next to any question to copy a grounded snapshot + question ready to paste into ChatGPT/Claude/Antigravity web chats.
 
 ### Environment Variables
 - `DAYBREAK_HOME` — Custom directory for `config.json`, `state.json`, `wa_auth/`, and `daily_focus.*` (default: `~/.daybreak`)

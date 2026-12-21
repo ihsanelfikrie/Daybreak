@@ -97,6 +97,15 @@ export interface NotifierConfig {
   };
 }
 
+export type AiProviderType = 'local' | 'openai' | 'anthropic' | 'gemini' | 'ollama';
+
+export interface AiConfig {
+  provider: AiProviderType;
+  apiKey: string;
+  model: string;
+  baseUrl: string;
+}
+
 export interface DaybreakConfig {
   version: number;
   language: LocaleMode;
@@ -109,6 +118,7 @@ export interface DaybreakConfig {
   notionToken: string;
   connectors: ConnectorConfig[];
   notifiers: NotifierConfig;
+  ai: AiConfig;
 }
 
 export interface DaybreakState {
@@ -158,6 +168,8 @@ export interface AuditResult {
   isLateNightSession: boolean;
   overdue: BucketedItem[];
   today: BucketedItem[];
+  inProgress: BucketedItem[];
+  completedToday: BucketedItem[];
   upcomingRadar: BucketedItem[];
   completedNear: BucketedItem[];
   urgentCount: number;

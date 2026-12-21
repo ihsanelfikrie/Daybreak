@@ -3,8 +3,10 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDataDir, loadConfig } from './core/config.js';
+import { askAssistant } from './core/ai.js';
+import { getDataDir, loadConfig, loadLastAudit } from './core/config.js';
 import { scheduler } from './core/scheduler.js';
+import { startMcpServer } from './mcp/server.js';
 import { whatsappService } from './notifiers/whatsapp.js';
 import { startWebServer } from './web/server.js';
 
@@ -40,6 +42,8 @@ Daybreak — Local-first personal assistant & link-based reminder hub
 Usage:
   daybreak                 Start local Web Setup Wizard, Dashboard & Scheduler
   daybreak --audit         Run one-time sync, save daily_focus.json/.txt, print summary
+  daybreak --ask "<q>"     Ask Daybreak about today's tasks (done, pending, overdue, etc.)
+  daybreak --mcp           Start stdio MCP server for Antigravity, Claude, Codex, and Cursor
   daybreak --send          Run sync and send notifications immediately, then exit
   daybreak --daemon        Run scheduler headlessly (no browser auto-open)
   daybreak --port <num>    Custom Web UI port (default: 3456)
@@ -68,6 +72,22 @@ async function main(): Promise<void> {
   }
   if (args.includes('--help') || args.includes('-h')) {
     printHelp();
+    return;
+  }
+
+  if (args.includes('--mcp')) {
+    startMcpServer();
+    return;
+  }
+
+  const askIdx = args.indexOf('--ask');
+  if (askIdx !== -1) {
+    const question = args[askIdx + 1] || 'overview';
+    const config = loadConfig();
+    const cached = args.includes('--cached') ? loadLastAudit() : null;
+    const audit = cached ?? (await scheduler.runSync({ notify: false })).audit;
+    const res = await askAssistant(audit, config, question, { allowLocalFallback: true });
+    console.log('\n' + res.answer + '\n');
     return;
   }
 

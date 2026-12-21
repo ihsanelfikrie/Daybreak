@@ -70,6 +70,12 @@ export function createDefaultConfig(): DaybreakConfig {
       desktop: {
         enabled: true
       }
+    },
+    ai: {
+      provider: 'local',
+      apiKey: '',
+      model: '',
+      baseUrl: ''
     }
   };
 }
@@ -109,7 +115,8 @@ export function loadConfig(): DaybreakConfig {
         whatsapp: { ...defaults.notifiers.whatsapp, ...(parsed.notifiers?.whatsapp ?? {}) },
         telegram: { ...defaults.notifiers.telegram, ...(parsed.notifiers?.telegram ?? {}) },
         desktop: { ...defaults.notifiers.desktop, ...(parsed.notifiers?.desktop ?? {}) }
-      }
+      },
+      ai: { ...defaults.ai, ...(parsed.ai ?? {}) }
     };
   } catch {
     return defaults;
