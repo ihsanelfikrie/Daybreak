@@ -23,7 +23,20 @@ export async function sendDesktopNotification(title: string, body: string): Prom
   }
 
   if (process.platform === 'linux') {
-    await runExecFile('notify-send', [safeTitle, safeBody]);
+    if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+      throw new Error(
+        'No desktop display server detected (headless/Docker). Disable Desktop Notifications or use Telegram/WhatsApp.'
+      );
+    }
+    try {
+      await runExecFile('notify-send', [safeTitle, safeBody]);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === 'ENOENT') {
+        throw new Error('notify-send not found. Install libnotify-bin (Ubuntu/Debian) or libnotify.');
+      }
+      throw err;
+    }
     return;
   }
 

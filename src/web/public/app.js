@@ -69,7 +69,9 @@ const I18N = {
     lblRadarDays: 'Rentang Radar Mendatang (H-X hari ke depan)',
     lblUrgentDays: 'Batas Urgent / Fast-Track (<= X hari)',
     lblDataDir: 'Lokasi config & snapshot lokal:',
-    btnSaveSettings: 'Simpan Aturan & Jadwal'
+    btnSaveSettings: 'Simpan Aturan & Jadwal',
+    presetLabel: 'Preset cepat:',
+    waStabilityNote: 'Catatan: WhatsApp berjalan lokal lewat WhatsApp Web. Untuk server/Docker 24 jam tanpa scan ulang QR, Telegram lebih stabil.'
   },
   en: {
     tabDashboard: 'Focus Radar',
@@ -141,7 +143,9 @@ const I18N = {
     lblRadarDays: 'Upcoming Radar Window (days ahead)',
     lblUrgentDays: 'Urgent / Fast-Track Threshold (<= days)',
     lblDataDir: 'Local config & snapshots path:',
-    btnSaveSettings: 'Save Schedule & Rules'
+    btnSaveSettings: 'Save Schedule & Rules',
+    presetLabel: 'Quick presets:',
+    waStabilityNote: 'Note: WhatsApp uses a local WhatsApp Web session. For 24/7 headless servers without QR re-scans, Telegram Bot is recommended.'
   }
 };
 
@@ -157,6 +161,10 @@ let appState = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+function tMsg(idText, enText) {
+  return appState.config?.language === 'en' ? enText : idText;
+}
 
 function showToast(msg, type = 'info') {
   const container = $('toastContainer');
@@ -201,7 +209,7 @@ function escapeHtml(str) {
 
 function applyLanguage(lang) {
   const dict = I18N[lang] || I18N.id;
-  $('langToggleBtn').textContent = lang.toUpperCase();
+  $('langToggleBtn').textContent = `🌐 ${lang.toUpperCase()}`;
   const searchEl = $('dashboardSearchInput');
   if (searchEl) {
     searchEl.placeholder = lang === 'en' ? 'Filter tasks or sources...' : 'Cari tugas / sumber...';
@@ -272,7 +280,10 @@ function renderDashboard() {
 
   if (workday) {
     const lateTag = workday.isLateNightSession ? (isId ? ' · Sesi Dini Hari' : ' · Late-Night') : '';
-    $('workdayBadge').textContent = `${isId ? 'Hari Kerja' : 'Workday'}: ${workday.workdayDate}${lateTag} (${config.timezone})`;
+    const syncedTime = audit?.generatedAt
+      ? ` · ${isId ? 'Sync' : 'Synced'} ${new Date(audit.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : '';
+    $('workdayBadge').textContent = `${isId ? 'Hari Kerja' : 'Workday'}: ${workday.workdayDate}${lateTag}${syncedTime} (${config.timezone})`;
   }
 
   if (!audit) {
@@ -435,8 +446,11 @@ function renderMappingUI(type, result) {
   if (type === 'notion') {
     $('inspectDetectedTitle').textContent = `Notion DB: ${result.title}`;
     $('inspectSubInfo').textContent = result.discoveredFromPage
-      ? `Ditemukan otomatis dari halaman Notion (${result.availableChildDatabases?.length || 1} database).`
-      : `Database ID: ${result.databaseId} (${result.properties.length} kolom)`;
+      ? tMsg(
+          `Ditemukan otomatis dari halaman Notion (${result.availableChildDatabases?.length || 1} database).`,
+          `Auto-discovered from Notion Page (${result.availableChildDatabases?.length || 1} database(s)).`
+        )
+      : `Database ID: ${result.databaseId} (${result.properties.length} ${tMsg('kolom', 'columns')})`;
     $('connNameInput').value = result.title || 'Notion Tracker';
     const existing = appState.editingConnectorId
       ? (appState.config?.connectors || []).find((c) => c.id === appState.editingConnectorId)
@@ -444,7 +458,7 @@ function renderMappingUI(type, result) {
     if (existing?.name) $('connNameInput').value = existing.name;
 
     const optHtml = (selected, includeNone = false) => {
-      const none = includeNone ? '<option value="">(Tidak dipakai)</option>' : '';
+      const none = includeNone ? `<option value="">(${tMsg('Tidak dipakai', 'Unused')})</option>` : '';
       return (
         none +
         result.properties
@@ -456,22 +470,64 @@ function renderMappingUI(type, result) {
       );
     };
 
+    const em = existing?.type === 'notion' ? existing.mapping : null;
     const m = result.suggestedMapping;
+    const titleSel = em?.titleProp || m.titleProp;
+    const dateSel = em?.dateProp || m.dateProp;
+    const statusSel = em?.statusProp ?? (m.statusProp || '');
+    const doneVals = em?.doneValues?.length ? em.doneValues : m.doneValues || [];
+    const notesSel = em?.notesProp ?? (m.notesProp || '');
+    const subSel = em?.submittedDateProp ?? (m.submittedDateProp || '');
+
+    const childPickerHtml =
+      result.availableChildDatabases && result.availableChildDatabases.length > 1
+        ? `<label class="field" style="grid-column: 1 / -1;">
+             <span>${tMsg('Pilih Database di Halaman Ini', 'Select Database on This Page')}</span>
+             <select id="childDbPicker">
+               ${result.availableChildDatabases
+                 .map(
+                   (db) =>
+                     `<option value="${escapeHtml(db.id)}" ${db.id === result.databaseId ? 'selected' : ''}>${escapeHtml(db.title)} (${escapeHtml(db.id.slice(0, 8))}...)</option>`
+                 )
+                 .join('')}
+             </select>
+           </label>`
+        : '';
+
     mappingDiv.innerHTML = `
-      <label class="field"><span>Kolom Judul / Nama</span><select id="mapNotionTitle">${optHtml(m.titleProp)}</select></label>
-      <label class="field"><span>Kolom Tanggal / Deadline</span><select id="mapNotionDate">${optHtml(m.dateProp, true)}</select></label>
-      <label class="field"><span>Kolom Status</span><select id="mapNotionStatus">${optHtml(m.statusProp || '', true)}</select></label>
-      <label class="field"><span>Nilai Status Selesai (koma)</span><input id="mapNotionDone" value="${escapeHtml((m.doneValues || []).join(', '))}" /></label>
-      <label class="field"><span>Kolom Catatan (opsional)</span><select id="mapNotionNotes">${optHtml(m.notesProp || '', true)}</select></label>
-      <label class="field"><span>Kolom Tgl Masuk / Fast-Track (opsional)</span><select id="mapNotionSub">${optHtml(m.submittedDateProp || '', true)}</select></label>
+      ${childPickerHtml}
+      <label class="field"><span>${tMsg('Kolom Judul / Nama', 'Title Column')}</span><select id="mapNotionTitle">${optHtml(titleSel)}</select></label>
+      <label class="field"><span>${tMsg('Kolom Tanggal / Deadline', 'Date / Deadline Column')}</span><select id="mapNotionDate">${optHtml(dateSel, true)}</select></label>
+      <label class="field"><span>${tMsg('Kolom Status', 'Status Column')}</span><select id="mapNotionStatus">${optHtml(statusSel, true)}</select></label>
+      <label class="field"><span>${tMsg('Nilai Status Selesai (koma)', 'Completed Values (comma)')}</span><input id="mapNotionDone" value="${escapeHtml(doneVals.join(', '))}" /></label>
+      <label class="field"><span>${tMsg('Kolom Catatan (opsional)', 'Notes Column (optional)')}</span><select id="mapNotionNotes">${optHtml(notesSel, true)}</select></label>
+      <label class="field"><span>${tMsg('Kolom Tgl Masuk / Fast-Track (opsional)', 'Submitted Date Column (optional)')}</span><select id="mapNotionSub">${optHtml(subSel, true)}</select></label>
     `;
+
+    const picker = $('childDbPicker');
+    if (picker) {
+      picker.addEventListener('change', async () => {
+        try {
+          const pickedId = picker.value;
+          const token = $('notionTokenInput').value.trim();
+          const res = await api('/api/connectors/inspect', 'POST', { type: 'notion', token, url: pickedId });
+          res.result.availableChildDatabases = result.availableChildDatabases;
+          res.result.discoveredFromPage = true;
+          appState.lastInspect = { type: 'notion', payload: { type: 'notion', token, url: pickedId }, result: res.result };
+          renderMappingUI('notion', res.result);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
     renderSampleTable(previewDiv, result.sampleRows);
     return;
   }
 
   if (type === 'google-sheet') {
-    $('inspectDetectedTitle').textContent = `Google Sheet (${result.headers.length} kolom)`;
-    $('inspectSubInfo').textContent = `Preview tanggal: ${(result.sampleParsedDates || []).join(' | ')}`;
+    $('inspectDetectedTitle').textContent = `Google Sheet (${result.headers.length} ${tMsg('kolom', 'columns')})`;
+    $('inspectSubInfo').textContent = `${tMsg('Preview tanggal', 'Date preview')}: ${(result.sampleParsedDates || []).join(' | ')}`;
     $('connNameInput').value = 'Google Sheet Tracker';
     const existingSheet = appState.editingConnectorId
       ? (appState.config?.connectors || []).find((c) => c.id === appState.editingConnectorId)
@@ -479,7 +535,7 @@ function renderMappingUI(type, result) {
     if (existingSheet?.name) $('connNameInput').value = existingSheet.name;
 
     const optCol = (selected, includeNone = false) => {
-      const none = includeNone ? '<option value="">(Tidak dipakai)</option>' : '';
+      const none = includeNone ? `<option value="">(${tMsg('Tidak dipakai', 'Unused')})</option>` : '';
       return (
         none +
         result.headers
@@ -491,14 +547,22 @@ function renderMappingUI(type, result) {
       );
     };
 
+    const esm = existingSheet?.type === 'google-sheet' ? existingSheet.mapping : null;
     const m = result.suggestedMapping;
+    const titleCol = esm?.titleCol ?? m.titleCol;
+    const dateCol = esm?.dateCol ?? m.dateCol;
+    const statusCol = esm?.statusCol ?? (m.statusCol ?? '');
+    const doneVals = esm?.doneValues?.length ? esm.doneValues : m.doneValues || [];
+    const subCol = esm?.submittedDateCol ?? (m.submittedDateCol ?? '');
+    const startFilter = existingSheet?.type === 'google-sheet' ? existingSheet.startDateFilter || '' : '';
+
     mappingDiv.innerHTML = `
-      <label class="field"><span>Kolom Nama / Judul</span><select id="mapSheetTitle">${optCol(m.titleCol)}</select></label>
-      <label class="field"><span>Kolom Tanggal / Deadline</span><select id="mapSheetDate">${optCol(m.dateCol)}</select></label>
-      <label class="field"><span>Kolom Status (opsional)</span><select id="mapSheetStatus">${optCol(m.statusCol ?? '', true)}</select></label>
-      <label class="field"><span>Nilai Status Selesai (koma)</span><input id="mapSheetDone" value="${escapeHtml((m.doneValues || []).join(', '))}" /></label>
-      <label class="field"><span>Kolom Tgl Masuk / Timestamp (opsional)</span><select id="mapSheetSub">${optCol(m.submittedDateCol ?? '', true)}</select></label>
-      <label class="field"><span>Mulai dari Tanggal (opsional)</span><input id="mapSheetStartFilter" placeholder="2026-12-01" /></label>
+      <label class="field"><span>${tMsg('Kolom Nama / Judul', 'Title Column')}</span><select id="mapSheetTitle">${optCol(titleCol)}</select></label>
+      <label class="field"><span>${tMsg('Kolom Tanggal / Deadline', 'Date Column')}</span><select id="mapSheetDate">${optCol(dateCol)}</select></label>
+      <label class="field"><span>${tMsg('Kolom Status (opsional)', 'Status Column (optional)')}</span><select id="mapSheetStatus">${optCol(statusCol, true)}</select></label>
+      <label class="field"><span>${tMsg('Nilai Status Selesai (koma)', 'Done Values (comma)')}</span><input id="mapSheetDone" value="${escapeHtml(doneVals.join(', '))}" /></label>
+      <label class="field"><span>${tMsg('Kolom Tgl Masuk / Timestamp (opsional)', 'Submitted Date Column (optional)')}</span><select id="mapSheetSub">${optCol(subCol, true)}</select></label>
+      <label class="field"><span>${tMsg('Mulai dari Tanggal (opsional)', 'Start Date Filter (optional)')}</span><input id="mapSheetStartFilter" value="${escapeHtml(startFilter)}" placeholder="2026-12-01" /></label>
     `;
     renderSampleTable(previewDiv, result.sampleRows);
     return;
@@ -661,6 +725,13 @@ async function init() {
     const payload = JSON.parse(e.data);
     appendLog(payload.message);
   });
+
+  // Auto-refresh stale dashboard data when user opens UI (> 15 min old)
+  const hasEnabled = (status.config?.connectors || []).some((c) => c.enabled);
+  const lastAt = status.audit?.generatedAt ? Date.parse(status.audit.generatedAt) : 0;
+  if (hasEnabled && (!lastAt || Date.now() - lastAt > 15 * 60_000)) {
+    void runSync(false);
+  }
 }
 
 document.querySelectorAll('.nav-tab').forEach((btn) => {

@@ -35,11 +35,19 @@ export function getWaAuthDir(): string {
   return dir;
 }
 
+function detectDefaultLanguage(): 'id' | 'en' {
+  const envLang = (process.env.DAYBREAK_LANG || process.env.LANG || '').toLowerCase();
+  if (envLang.startsWith('id')) return 'id';
+  const intlLocale = (Intl.DateTimeFormat().resolvedOptions().locale || '').toLowerCase();
+  return intlLocale.startsWith('id') ? 'id' : 'en';
+}
+
 export function createDefaultConfig(): DaybreakConfig {
   const detectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const lang = detectDefaultLanguage();
   return {
     version: 1,
-    language: 'id',
+    language: lang,
     timezone: detectedTz,
     workdayRolloverHour: 6,
     radarDaysAhead: 4,
@@ -52,7 +60,7 @@ export function createDefaultConfig(): DaybreakConfig {
       whatsapp: {
         enabled: false,
         targetPhone: '',
-        defaultCountryCode: '62'
+        defaultCountryCode: lang === 'id' ? '62' : ''
       },
       telegram: {
         enabled: false,

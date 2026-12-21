@@ -94,6 +94,7 @@ test('iCal RRULE expands weekly recurrences and respects EXDATE', () => {
 
 test('bucketing 5,000 items runs fast and caps digest size cleanly', () => {
   const cfg = createDefaultConfig();
+  cfg.language = 'id';
   cfg.timezone = 'Asia/Makassar';
   cfg.workdayRolloverHour = 6;
   const now = new Date('2026-12-21T02:00:00Z');
@@ -487,5 +488,27 @@ test('server exposes /api/health and blocks DNS-rebinding Host headers', async (
     assert.equal(status, 403);
   } finally {
     await new Promise<void>((resolve) => app.server.close(() => resolve()));
+  }
+});
+
+test('createDefaultConfig respects DAYBREAK_LANG and English digest formatting', () => {
+  const prevLang = process.env.DAYBREAK_LANG;
+  try {
+    process.env.DAYBREAK_LANG = 'en';
+    const enCfg = createDefaultConfig();
+    assert.equal(enCfg.language, 'en');
+    assert.equal(enCfg.notifiers.whatsapp.defaultCountryCode, '');
+
+    process.env.DAYBREAK_LANG = 'id';
+    const idCfg = createDefaultConfig();
+    assert.equal(idCfg.language, 'id');
+    assert.equal(idCfg.notifiers.whatsapp.defaultCountryCode, '62');
+
+    const auditEn = bucketItems([], [], enCfg, new Date('2026-12-21T02:00:00Z'));
+    assert.ok(auditEn.summaryText.includes('DAILY FOCUS RADAR'));
+    assert.ok(auditEn.summaryText.includes('OVERDUE BACKLOG'));
+  } finally {
+    if (prevLang === undefined) delete process.env.DAYBREAK_LANG;
+    else process.env.DAYBREAK_LANG = prevLang;
   }
 });

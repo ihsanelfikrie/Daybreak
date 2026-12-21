@@ -80,39 +80,50 @@ async function notionFetch<T>(
   token: string,
   options: { method?: string; body?: unknown } = {}
 ): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
-  try {
-    const res = await fetch(`https://api.notion.com/v1${endpoint}`, {
-      method: options.method ?? 'GET',
-      headers: notionHeaders(token),
-      body: options.body ? JSON.stringify(options.body) : undefined,
-      signal: controller.signal
-    });
-    const text = await res.text();
-    let json: Record<string, unknown> = {};
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
     try {
-      json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-    } catch {
-      json = {};
-    }
-    if (!res.ok) {
-      const code = typeof json.code === 'string' ? json.code : String(res.status);
-      const msg = typeof json.message === 'string' ? json.message : res.statusText;
-      if (res.status === 401) {
-        throw new Error('Notion Token tidak valid atau kedaluwarsa (401 Unauthorized).');
+      const res = await fetch(`https://api.notion.com/v1${endpoint}`, {
+        method: options.method ?? 'GET',
+        headers: notionHeaders(token),
+        body: options.body ? JSON.stringify(options.body) : undefined,
+        signal: controller.signal
+      });
+      if ((res.status === 429 || res.status === 502 || res.status === 503) && attempt < maxAttempts) {
+        const retrySec = Number(res.headers.get('retry-after') || '0');
+        const delayMs = retrySec > 0 ? Math.min(10_000, retrySec * 1000) : attempt * 1200;
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
       }
-      if (res.status === 404 || code === 'object_not_found') {
-        throw new Error(
-          'Database/Halaman Notion tidak ditemukan (404). Pastikan halaman sudah di-share ke Integration milikmu lewat menu "..." -> Connections.'
-        );
+
+      const text = await res.text();
+      let json: Record<string, unknown> = {};
+      try {
+        json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      } catch {
+        json = {};
       }
-      throw new Error(`Notion API error (${code}): ${msg}`);
+      if (!res.ok) {
+        const code = typeof json.code === 'string' ? json.code : String(res.status);
+        const msg = typeof json.message === 'string' ? json.message : res.statusText;
+        if (res.status === 401) {
+          throw new Error('Notion Token tidak valid atau kedaluwarsa (401 Unauthorized).');
+        }
+        if (res.status === 404 || code === 'object_not_found') {
+          throw new Error(
+            'Database/Halaman Notion tidak ditemukan (404). Pastikan halaman sudah di-share ke Integration milikmu lewat menu "..." -> Connections.'
+          );
+        }
+        throw new Error(`Notion API error (${code}): ${msg}`);
+      }
+      return json as T;
+    } finally {
+      clearTimeout(timer);
     }
-    return json as T;
-  } finally {
-    clearTimeout(timer);
   }
+  throw new Error('Notion API tidak merespons setelah beberapa percobaan.');
 }
 
 function extractRichTextPlain(arr: unknown): string {

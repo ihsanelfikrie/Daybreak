@@ -1,9 +1,23 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getDataDir, loadConfig } from './core/config.js';
 import { scheduler } from './core/scheduler.js';
 import { whatsappService } from './notifiers/whatsapp.js';
 import { startWebServer } from './web/server.js';
+
+function readPackageVersion(): string {
+  try {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const pkgPath = path.resolve(__dirname, '../package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { version?: string };
+    return pkg.version ?? '0.1.0';
+  } catch {
+    return '0.1.0';
+  }
+}
 
 function openBrowser(url: string): void {
   try {
@@ -30,6 +44,7 @@ Usage:
   daybreak --daemon        Run scheduler headlessly (no browser auto-open)
   daybreak --port <num>    Custom Web UI port (default: 3456)
   daybreak --no-open       Start Web UI without auto-opening the browser
+  daybreak --version       Show version
   daybreak --help          Show this help
 
 Environment variables:
@@ -40,7 +55,17 @@ Environment variables:
 }
 
 async function main(): Promise<void> {
+  const majorNode = Number(process.versions.node.split('.')[0]);
+  if (Number.isFinite(majorNode) && majorNode < 20) {
+    console.error(`Daybreak requires Node.js >= 20. Current version: v${process.versions.node}`);
+    process.exit(1);
+  }
+
   const args = process.argv.slice(2);
+  if (args.includes('--version') || args.includes('-v')) {
+    console.log(`daybreak-pa v${readPackageVersion()}`);
+    return;
+  }
   if (args.includes('--help') || args.includes('-h')) {
     printHelp();
     return;
