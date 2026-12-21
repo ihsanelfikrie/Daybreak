@@ -12,6 +12,7 @@
     "dist",
     "presets",
     "README.md",
+    "PANDUAN_LENGKAP.md",
     "LICENSE"
   ],
   "scripts": {

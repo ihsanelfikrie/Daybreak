@@ -223,7 +223,8 @@ let appState = {
   mcpSnippets: null,
   selectedMcpTab: 'json',
   mcpClients: [],
-  autostart: null
+  autostart: null,
+  sse: null
 };
 
 const $ = (id) => document.getElementById(id);
@@ -255,14 +256,30 @@ function appendLog(msg) {
 async function api(url, method = 'GET', body = null) {
   const res = await fetch(url, {
     method,
+    credentials: 'same-origin',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined
   });
   const data = await res.json();
   if (!res.ok || data.ok === false) {
-    throw new Error(data.error || `HTTP ${res.status}`);
+    if (res.status === 401 && data.authRequired) {
+      $('authOverlay')?.classList.remove('hidden');
+    }
+    const err = new Error(data.error || `HTTP ${res.status}`);
+    err.authRequired = Boolean(data.authRequired);
+    throw err;
   }
   return data;
+}
+
+function sanitizeSafeHttpUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    const u = new URL(String(rawUrl).trim());
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : '';
+  } catch {
+    return '';
+  }
 }
 
 function escapeHtml(str) {
@@ -345,8 +362,9 @@ function renderTaskList(containerId, items, emptyText) {
             <button type="button" class="btn btn-secondary btn-xs js-item-action" data-source="${escapeHtml(item.sourceId)}" data-item="${escapeHtml(item.externalId)}" data-action="tomorrow" data-due="${escapeHtml(item.dueDate || '')}" title="${isId ? 'Geser ke Besok' : 'Move to Tomorrow'}">+1${isId ? 'h' : 'd'}</button>
           `
           : '';
-      const linkHtml = item.url
-        ? `<a href="${escapeHtml(item.url)}" target="_blank" class="btn btn-ghost btn-xs">Open</a>`
+      const safeLink = sanitizeSafeHttpUrl(item.url);
+      const linkHtml = safeLink
+        ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-xs">Open</a>`
         : '';
       return `
         <div class="task-row">
@@ -478,11 +496,11 @@ function renderSavedConnectors() {
           </div>
         </div>
         <div class="btn-group">
-          ${c.type === 'demo' ? '' : `<button class="btn btn-secondary btn-xs" onclick="editConnector('${escapeHtml(c.id)}')">Edit</button>`}
-          <button class="btn btn-secondary btn-xs" onclick="toggleConnector('${escapeHtml(c.id)}', ${!c.enabled})">
+          ${c.type === 'demo' ? '' : `<button type="button" class="btn btn-secondary btn-xs js-conn-edit" data-id="${escapeHtml(c.id)}">Edit</button>`}
+          <button type="button" class="btn btn-secondary btn-xs js-conn-toggle" data-id="${escapeHtml(c.id)}" data-next-enabled="${!c.enabled}">
             ${c.enabled ? (isId ? 'Aktif' : 'Active') : (isId ? 'Nonaktif' : 'Paused')}
           </button>
-          <button class="btn btn-danger btn-xs" onclick="deleteConnector('${escapeHtml(c.id)}')">${isId ? 'Hapus' : 'Remove'}</button>
+          <button type="button" class="btn btn-danger btn-xs js-conn-delete" data-id="${escapeHtml(c.id)}">${isId ? 'Hapus' : 'Remove'}</button>
         </div>
       </div>
     `
@@ -956,7 +974,11 @@ async function init() {
   renderWhatsAppState(status.whatsapp);
 
   // Live SSE updates
+  if (appState.sse) {
+    appState.sse.close();
+  }
   const evt = new EventSource('/api/events');
+  appState.sse = evt;
   evt.addEventListener('whatsapp', (e) => renderWhatsAppState(JSON.parse(e.data)));
   evt.addEventListener('audit', (e) => {
     const payload = JSON.parse(e.data);
@@ -1087,6 +1109,7 @@ $('saveAiBtn').addEventListener('click', async () => {
       }
     });
     appState.config = res.config;
+    $('aiApiKeyInput').value = res.config?.ai?.apiKey || '';
     updateAiFormVisibility();
     showToast(tMsg('Pengaturan AI disimpan!', 'AI settings saved!'), 'success');
   } catch (err) {
@@ -1464,6 +1487,9 @@ $('saveChannelsBtn').addEventListener('click', async () => {
       }
     });
     appState.config = res.config;
+    if (res.config?.notifiers?.telegram) {
+      $('tgTokenInput').value = res.config.notifiers.telegram.botToken || '';
+    }
     showToast(tMsg('Pengaturan notifikasi disimpan!', 'Notification settings saved!'), 'success');
   } catch (err) {
     showToast(err.message, 'error');
@@ -1550,6 +1576,37 @@ document.addEventListener('click', async (e) => {
     } finally {
       mcpBtn.disabled = false;
     }
+    return;
+  }
+
+  const connEditBtn = e.target.closest('.js-conn-edit');
+  if (connEditBtn) {
+    window.editConnector(connEditBtn.dataset.id);
+    return;
+  }
+
+  const connToggleBtn = e.target.closest('.js-conn-toggle');
+  if (connToggleBtn) {
+    await window.toggleConnector(connToggleBtn.dataset.id, connToggleBtn.dataset.nextEnabled === 'true');
+    return;
+  }
+
+  const connDelBtn = e.target.closest('.js-conn-delete');
+  if (connDelBtn) {
+    await window.deleteConnector(connDelBtn.dataset.id);
+  }
+});
+
+$('authUnlockBtn')?.addEventListener('click', async () => {
+  const token = $('authTokenInput')?.value.trim() || '';
+  if (!token) return;
+  try {
+    await api('/api/auth/login', 'POST', { token });
+    $('authTokenInput').value = '';
+    $('authOverlay')?.classList.add('hidden');
+    await init();
+  } catch (err) {
+    showToast(err.message, 'error');
   }
 });
 
@@ -1628,4 +1685,8 @@ $('autostartToggleBtn').addEventListener('click', async () => {
   }
 });
 
-init().catch((err) => showToast(err.message, 'error'));
+init().catch((err) => {
+  if (!err?.authRequired) {
+    showToast(err.message, 'error');
+  }
+});

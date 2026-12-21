@@ -77,7 +77,7 @@ export function seedDemoItems(timezone: string, locale: LocaleMode = 'id', force
     }
   ];
 
-  fs.writeFileSync(storePath, JSON.stringify(records, null, 2), 'utf-8');
+  fs.writeFileSync(storePath, JSON.stringify(records, null, 2), { encoding: 'utf-8', mode: 0o600 });
   return records;
 }
 
@@ -128,5 +128,5 @@ export function mutateDemoItem(
   } else {
     target.dueDate = addDaysToYMD(target.dueDate, 1);
   }
-  fs.writeFileSync(getDemoStorePath(), JSON.stringify(records, null, 2), 'utf-8');
+  fs.writeFileSync(getDemoStorePath(), JSON.stringify(records, null, 2), { encoding: 'utf-8', mode: 0o600 });
 }

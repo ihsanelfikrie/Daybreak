@@ -1,4 +1,5 @@
 import { loadConfig } from '../core/config.js';
+import { redactSensitiveText } from '../core/security.js';
 import type { DaybreakConfig } from '../core/types.js';
 import { handleIncomingBotQuery } from './bot-handler.js';
 
@@ -59,9 +60,12 @@ async function callTelegramApi<T>(
       result?: T;
     };
     if (!res.ok || !json.ok || json.result === undefined) {
-      throw new Error(json.description || `Telegram API error (HTTP ${res.status})`);
+      throw new Error(redactSensitiveText(json.description || `Telegram API error (HTTP ${res.status})`, [token]));
     }
     return json.result;
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err);
+    throw new Error(redactSensitiveText(raw, [token]));
   } finally {
     clearTimeout(timer);
     externalSignal?.removeEventListener('abort', onExternalAbort);

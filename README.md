@@ -5,6 +5,8 @@ Paste your Notion, Google Sheet, iCal (`.ics`), or JSON links in a clean web set
 
 No manual database ID hunting. No editing source code. 100% local on Windows, macOS, and Linux.
 
+📘 **[Baca Panduan Lengkap Aplikasi, Setup, Fitur, & Keamanan (Bahasa Indonesia) -> PANDUAN_LENGKAP.md](./PANDUAN_LENGKAP.md)**
+
 ---
 
 ## Why Daybreak?
@@ -66,6 +68,7 @@ Your browser will automatically open **`http://localhost:3456`** with the guided
 | `daybreak --daemon` | Run scheduler + Web API headlessly without opening a browser |
 | `daybreak --autostart <on\|off\|status>` | Enable, disable, or check login autostart (`LaunchAgent` / `Startup VBS` / `systemd`) |
 | `daybreak --port 4000` | Use a custom port |
+| `daybreak --token <secret>` | Protect Web UI & `/api/*` endpoints with an access token |
 
 ### Ask Daybreak & Bring Your Own AI (Antigravity, Claude, Codex, ChatGPT, Ollama)
 - **Built-in Quick Shortcuts:** Click shortcuts directly on the dashboard (*"What have I finished today?"*, *"What is still left?"*, *"What am I working on?"*, *"What tasks are overdue?"*) — works free and offline out of the box.
@@ -77,6 +80,8 @@ Your browser will automatically open **`http://localhost:3456`** with the guided
 - `DAYBREAK_HOME` — Custom directory for `config.json`, `state.json`, `wa_auth/`, and `daily_focus.*` (default: `~/.daybreak`)
 - `DAYBREAK_PORT` — Web UI port (default: `3456`)
 - `DAYBREAK_HOST` — Bind address (default: `127.0.0.1`; set `0.0.0.0` inside Docker)
+- `DAYBREAK_ACCESS_TOKEN` — Optional access token to lock Web UI & `/api/*` behind `HttpOnly` HMAC-signed cookie or Bearer auth (strongly recommended if binding `0.0.0.0`)
+- `DAYBREAK_BLOCK_PRIVATE_FETCH` — Set to `1` to block remote connectors from accessing private/loopback IP ranges
 
 ---
 
@@ -114,8 +119,9 @@ Then open `http://localhost:3456`.
 ## Privacy & Security
 
 - Zero telemetry, zero external backend.
-- Config, Notion tokens, and WhatsApp session keys stay strictly inside `~/.daybreak/` (`chmod 600` on POSIX).
-- The local web server binds to `127.0.0.1` by default so other devices on your network cannot read your configuration.
+- Config, Notion tokens, and WhatsApp session keys stay strictly inside `~/.daybreak/` (`0700` dir / `0600` files on POSIX).
+- Secret masking (`••••xxxx`) prevents saved tokens & API keys from leaking over `/api/status` or config responses, and sensitive tokens are automatically redacted from error messages.
+- Strict security headers (`Content-Security-Policy` with `script-src 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`), anti-CSRF `Origin`/`Referer` + DNS-rebinding `Host` guards, symlink-safe static serving, SSRF/redirect URL validation, prototype-pollution stripping, task URL `http(s):` sanitization, and optional `DAYBREAK_ACCESS_TOKEN` authentication.
 
 ---
 

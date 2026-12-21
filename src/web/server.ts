@@ -19,6 +19,17 @@ import { getDataDir, loadConfig, loadLastAudit, loadState, saveConfig } from '..
 import { addDaysToYMD, getWorkdayContext } from '../core/dates.js';
 import { buildAiContextMarkdown, QUESTION_SHORTCUTS } from '../core/qa.js';
 import { scheduler } from '../core/scheduler.js';
+import {
+  constantTimeEqual,
+  isMaskedSecret,
+  maskConfigSecrets,
+  maskConnectorSecrets,
+  parseCookieValue,
+  redactSensitiveText,
+  signAuthCookie,
+  SlidingWindowRateLimiter,
+  stripDangerousKeys
+} from '../core/security.js';
 import type { AiProviderType, ConnectorConfig, DaybreakConfig } from '../core/types.js';
 import { detectMcpClients, installMcpForClient, type McpClientId } from '../mcp/installer.js';
 import { sendDesktopNotification } from '../notifiers/desktop.js';
@@ -43,14 +54,35 @@ const MIME_TYPES: Record<string, string> = {
   '.png': 'image/png'
 };
 
+function applySecurityHeaders(res: ServerResponse, isHtml = false): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (isHtml) {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+    );
+  }
+}
+
 function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {
+  applySecurityHeaders(res, false);
   res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
 }
 
 function sendError(res: ServerResponse, statusCode: number, err: unknown): void {
-  const message = err instanceof Error ? err.message : String(err);
-  sendJson(res, statusCode, { ok: false, error: message });
+  const raw = err instanceof Error ? err.message : String(err);
+  let extraSecrets: string[] = [];
+  try {
+    const cfg = loadConfig();
+    extraSecrets = [cfg.notionToken, cfg.notifiers.telegram.botToken, cfg.ai.apiKey];
+  } catch {
+    extraSecrets = [];
+  }
+  sendJson(res, statusCode, { ok: false, error: redactSensitiveText(raw, extraSecrets) });
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -66,21 +98,44 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   }
   const raw = Buffer.concat(chunks).toString('utf-8').trim();
   if (!raw) return {};
-  return JSON.parse(raw) as Record<string, unknown>;
+  return stripDangerousKeys(JSON.parse(raw) as Record<string, unknown>);
 }
 
 function serveStatic(res: ServerResponse, publicDir: string, reqPath: string): boolean {
-  const safePath = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
-  const fullPath = path.resolve(publicDir, safePath);
-  if (!fullPath.startsWith(path.resolve(publicDir))) {
+  let decodedPath = reqPath;
+  try {
+    decodedPath = decodeURIComponent(reqPath);
+  } catch {
     return false;
   }
-  if (!fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+  if (decodedPath.includes('\0')) {
     return false;
   }
-  const ext = path.extname(fullPath).toLowerCase();
+  const safePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
+  const resolvedPublic = fs.existsSync(publicDir) ? fs.realpathSync(publicDir) : path.resolve(publicDir);
+  const candidate = path.resolve(resolvedPublic, safePath);
+  if (candidate !== resolvedPublic && !candidate.startsWith(resolvedPublic + path.sep)) {
+    return false;
+  }
+  if (!fs.existsSync(candidate)) {
+    return false;
+  }
+  let realTarget: string;
+  try {
+    realTarget = fs.realpathSync(candidate);
+  } catch {
+    return false;
+  }
+  if (realTarget !== resolvedPublic && !realTarget.startsWith(resolvedPublic + path.sep)) {
+    return false;
+  }
+  if (fs.statSync(realTarget).isDirectory()) {
+    return false;
+  }
+  const ext = path.extname(realTarget).toLowerCase();
+  applySecurityHeaders(res, ext === '.html');
   res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream' });
-  fs.createReadStream(fullPath).pipe(res);
+  fs.createReadStream(realTarget).pipe(res);
   return true;
 }
 
@@ -90,17 +145,48 @@ function isLoopbackHost(hostHeader: string | undefined): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
 }
 
-function isAllowedLocalOrigin(originHeader: string | undefined): boolean {
-  if (!originHeader) return true;
+function isAllowedOriginHeader(
+  headerValue: string | undefined,
+  isLoopbackBind: boolean,
+  expectedHostHeader: string | undefined
+): boolean {
+  if (!headerValue) return true;
   try {
-    const parsed = new URL(originHeader);
-    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]' || parsed.hostname === '::1';
+    const parsed = new URL(headerValue);
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1') {
+      return true;
+    }
+    if (!isLoopbackBind && expectedHostHeader && parsed.host.toLowerCase() === expectedHostHeader.toLowerCase()) {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
 }
 
-export function startWebServer(options: { port?: number; host?: string } = {}): Promise<{
+function isAuthorizedRequest(req: IncomingMessage, accessToken: string): boolean {
+  if (!accessToken) return true;
+  const auth = req.headers.authorization || '';
+  if (auth.toLowerCase().startsWith('bearer ')) {
+    const candidate = auth.slice(7).trim();
+    if (candidate && constantTimeEqual(candidate, accessToken)) {
+      return true;
+    }
+  }
+  const headerTok = req.headers['x-daybreak-token'];
+  if (typeof headerTok === 'string' && headerTok.trim() && constantTimeEqual(headerTok.trim(), accessToken)) {
+    return true;
+  }
+  const cookieVal = parseCookieValue(req.headers.cookie, 'daybreak_auth');
+  if (cookieVal && constantTimeEqual(cookieVal, signAuthCookie(accessToken))) {
+    return true;
+  }
+  return false;
+}
+
+export function startWebServer(options: { port?: number; host?: string; accessToken?: string } = {}): Promise<{
   server: http.Server;
   url: string;
   port: number;
@@ -108,6 +194,8 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
   const explicitPort = options.port !== undefined || Boolean(process.env.DAYBREAK_PORT);
   const startPort = options.port ?? Number(process.env.DAYBREAK_PORT || 3456);
   const host = options.host ?? process.env.DAYBREAK_HOST ?? '127.0.0.1';
+  const accessToken = (options.accessToken ?? process.env.DAYBREAK_ACCESS_TOKEN ?? '').trim();
+  const rateLimiter = new SlidingWindowRateLimiter();
   const publicDir = resolvePublicDir();
   const sseClients = new Set<ServerResponse>();
 
@@ -131,17 +219,24 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
   scheduler.on('log', onLog);
 
   const server = http.createServer(async (req, res) => {
-    const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host || 'localhost'}`);
-    const pathname = reqUrl.pathname;
+    applySecurityHeaders(res, false);
     const method = req.method ?? 'GET';
+    const clientIp = req.socket.remoteAddress || 'local';
 
     try {
+      const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host || 'localhost'}`);
+      const pathname = reqUrl.pathname;
+
       const isLoopbackBind = host === '127.0.0.1' || host === 'localhost' || host === '::1';
       if (isLoopbackBind && !isLoopbackHost(req.headers.host)) {
         sendError(res, 403, 'Blocked invalid Host header.');
         return;
       }
-      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isAllowedLocalOrigin(req.headers.origin)) {
+      if (
+        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
+        (!isAllowedOriginHeader(req.headers.origin, isLoopbackBind, req.headers.host) ||
+          !isAllowedOriginHeader(req.headers.referer, isLoopbackBind, req.headers.host))
+      ) {
         sendError(res, 403, 'Blocked cross-origin request.');
         return;
       }
@@ -149,6 +244,65 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
       // Healthcheck endpoint (useful for Docker & process monitors)
       if (method === 'GET' && pathname === '/api/health') {
         sendJson(res, 200, { ok: true, status: 'healthy', ts: new Date().toISOString() });
+        return;
+      }
+
+      // Optional Access Token authentication status & login/logout
+      if (method === 'GET' && pathname === '/api/auth/status') {
+        sendJson(res, 200, {
+          ok: true,
+          authRequired: Boolean(accessToken),
+          authenticated: isAuthorizedRequest(req, accessToken)
+        });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/auth/login') {
+        if (!rateLimiter.allow(`auth:${clientIp}`, 15, 60_000)) {
+          sendError(res, 429, 'Terlalu banyak percobaan login. Tunggu 1 menit.');
+          return;
+        }
+        if (!accessToken) {
+          sendJson(res, 200, { ok: true, authRequired: false, authenticated: true });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const candidate = String(body.token || '').trim();
+        if (!candidate || !constantTimeEqual(candidate, accessToken)) {
+          sendJson(res, 401, { ok: false, error: 'Access token salah.', authRequired: true });
+          return;
+        }
+        const cookieSig = signAuthCookie(accessToken);
+        applySecurityHeaders(res, false);
+        res.setHeader('Set-Cookie', `daybreak_auth=${cookieSig}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`);
+        sendJson(res, 200, { ok: true, authRequired: true, authenticated: true });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/auth/logout') {
+        applySecurityHeaders(res, false);
+        res.setHeader('Set-Cookie', 'daybreak_auth=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // Protect all other /api/* routes if DAYBREAK_ACCESS_TOKEN is set
+      if (pathname.startsWith('/api/') && !isAuthorizedRequest(req, accessToken)) {
+        sendJson(res, 401, {
+          ok: false,
+          error: 'Unauthorized: masukkan DAYBREAK_ACCESS_TOKEN terlebih dahulu.',
+          authRequired: true
+        });
+        return;
+      }
+
+      // Rate-limit heavy AI, sync & link inspection routes
+      if (
+        method === 'POST' &&
+        ['/api/ask', '/api/sync', '/api/connectors/inspect', '/api/connectors/notion/create-template'].includes(pathname) &&
+        !rateLimiter.allow(`heavy:${pathname}:${clientIp}`, 60, 60_000)
+      ) {
+        sendError(res, 429, 'Terlalu banyak permintaan dalam 1 menit. Tunggu sebentar.');
         return;
       }
       // SSE Live Events
@@ -172,7 +326,7 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         const workday = getWorkdayContext(new Date(), config.timezone, config.workdayRolloverHour);
         sendJson(res, 200, {
           ok: true,
-          config,
+          config: maskConfigSecrets(config),
           state,
           audit,
           workday,
@@ -187,6 +341,13 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
       if ((method === 'PUT' || method === 'POST') && pathname === '/api/config') {
         const body = await readJsonBody(req);
         const current = loadConfig();
+        const resolveIncomingSecret = (incoming: unknown, existingVal: string): string => {
+          if (typeof incoming !== 'string') return existingVal;
+          const trimmed = incoming.trim();
+          if (isMaskedSecret(trimmed)) return existingVal;
+          return trimmed;
+        };
+
         const updated: DaybreakConfig = {
           ...current,
           language: body.language === 'en' ? 'en' : body.language === 'id' ? 'id' : current.language,
@@ -202,16 +363,19 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
           scheduleTimes: Array.isArray(body.scheduleTimes)
             ? body.scheduleTimes.map(String).map((s) => s.trim()).filter(Boolean)
             : current.scheduleTimes,
-          notionToken: typeof body.notionToken === 'string' ? body.notionToken.trim() : current.notionToken,
+          notionToken: resolveIncomingSecret(body.notionToken, current.notionToken),
           notifiers:
             body.notifiers && typeof body.notifiers === 'object' && !Array.isArray(body.notifiers)
               ? (() => {
                   const n = body.notifiers as Record<string, unknown>;
                   const pickObj = (v: unknown) =>
                     v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+                  const nextTg = pickObj(n.telegram);
+                  const mergedTg = { ...current.notifiers.telegram, ...nextTg };
+                  mergedTg.botToken = resolveIncomingSecret(nextTg.botToken, current.notifiers.telegram.botToken);
                   return {
                     whatsapp: { ...current.notifiers.whatsapp, ...pickObj(n.whatsapp) },
-                    telegram: { ...current.notifiers.telegram, ...pickObj(n.telegram) },
+                    telegram: mergedTg,
                     desktop: { ...current.notifiers.desktop, ...pickObj(n.desktop) }
                   };
                 })()
@@ -226,7 +390,7 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
                     : current.ai.provider;
                   return {
                     provider: prov,
-                    apiKey: typeof rawAi.apiKey === 'string' ? rawAi.apiKey.trim() : current.ai.apiKey,
+                    apiKey: resolveIncomingSecret(rawAi.apiKey, current.ai.apiKey),
                     model: typeof rawAi.model === 'string' ? rawAi.model.trim() : current.ai.model,
                     baseUrl: typeof rawAi.baseUrl === 'string' ? rawAi.baseUrl.trim() : current.ai.baseUrl
                   };
@@ -235,7 +399,7 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         };
         const saved = saveConfig(updated);
         telegramPoller.syncWithConfig(saved);
-        sendJson(res, 200, { ok: true, config: saved });
+        sendJson(res, 200, { ok: true, config: maskConfigSecrets(saved) });
         return;
       }
 
@@ -243,7 +407,8 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
       if (method === 'POST' && pathname === '/api/connectors/notion/create-template') {
         const body = await readJsonBody(req);
         const config = loadConfig();
-        const token = String(body.token || config.notionToken || '').trim();
+        const rawTok = String(body.token || '').trim();
+        const token = !rawTok || isMaskedSecret(rawTok) ? config.notionToken : rawTok;
         const pageUrl = String(body.url || '').trim();
         const created = await createNotionStarterDatabase(token, pageUrl, config.language, config.timezone);
 
@@ -262,7 +427,12 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         config.connectors.push(newConnector);
         const saved = saveConfig(config);
         const { audit } = await scheduler.runSync({ notify: false });
-        sendJson(res, 200, { ok: true, connector: newConnector, config: saved, audit });
+        sendJson(res, 200, {
+          ok: true,
+          connector: maskConnectorSecrets(newConnector),
+          config: maskConfigSecrets(saved),
+          audit
+        });
         return;
       }
 
@@ -285,7 +455,7 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         }
         const saved = saveConfig(config);
         const { audit } = await scheduler.runSync({ notify: false });
-        sendJson(res, 200, { ok: true, config: saved, audit });
+        sendJson(res, 200, { ok: true, config: maskConfigSecrets(saved), audit });
         return;
       }
 
@@ -330,7 +500,8 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         const config = loadConfig();
 
         if (type === 'notion') {
-          const token = String(body.token || config.notionToken || '').trim();
+          const rawToken = String(body.token || '').trim();
+          const token = !rawToken || isMaskedSecret(rawToken) ? config.notionToken : rawToken;
           const url = String(body.url || '').trim();
           const result = await inspectNotionLink(token, url);
           sendJson(res, 200, { ok: true, result });
@@ -365,7 +536,11 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         const body = await readJsonBody(req);
         const config = loadConfig();
 
-        if (typeof body.saveGlobalNotionToken === 'string' && body.saveGlobalNotionToken.trim()) {
+        if (
+          typeof body.saveGlobalNotionToken === 'string' &&
+          body.saveGlobalNotionToken.trim() &&
+          !isMaskedSecret(body.saveGlobalNotionToken)
+        ) {
           config.notionToken = body.saveGlobalNotionToken.trim();
         }
 
@@ -383,12 +558,20 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
 
         const existingIdx = config.connectors.findIndex((c) => c.id === withId.id);
         if (existingIdx >= 0) {
+          const prev = config.connectors[existingIdx];
+          if (prev.type === 'notion' && withId.type === 'notion' && isMaskedSecret(withId.token)) {
+            withId.token = prev.token;
+          }
           config.connectors[existingIdx] = withId;
         } else {
           config.connectors.push(withId);
         }
         const saved = saveConfig(config);
-        sendJson(res, 200, { ok: true, connector: withId, config: saved });
+        sendJson(res, 200, {
+          ok: true,
+          connector: maskConnectorSecrets(withId),
+          config: maskConfigSecrets(saved)
+        });
         return;
       }
 
@@ -409,15 +592,23 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
             clearDemoItems();
           }
           const saved = saveConfig(config);
-          sendJson(res, 200, { ok: true, config: saved });
+          sendJson(res, 200, { ok: true, config: maskConfigSecrets(saved) });
           return;
         }
         if (method === 'PATCH') {
           const body = await readJsonBody(req);
           const existing = config.connectors[idx];
-          config.connectors[idx] = { ...existing, ...body, id: existing.id, type: existing.type } as ConnectorConfig;
+          const merged = { ...existing, ...body, id: existing.id, type: existing.type } as ConnectorConfig;
+          if (existing.type === 'notion' && merged.type === 'notion' && isMaskedSecret(merged.token)) {
+            merged.token = existing.token;
+          }
+          config.connectors[idx] = merged;
           const saved = saveConfig(config);
-          sendJson(res, 200, { ok: true, connector: saved.connectors[idx], config: saved });
+          sendJson(res, 200, {
+            ok: true,
+            connector: maskConnectorSecrets(saved.connectors[idx]),
+            config: maskConfigSecrets(saved)
+          });
           return;
         }
       }
@@ -459,20 +650,27 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
       // Telegram endpoints
       if (method === 'POST' && pathname === '/api/notifiers/telegram/verify') {
         const body = await readJsonBody(req);
-        const bot = await verifyTelegramBot(String(body.botToken || ''));
+        const config = loadConfig();
+        const rawTok = String(body.botToken || '').trim();
+        const token = !rawTok || isMaskedSecret(rawTok) ? config.notifiers.telegram.botToken : rawTok;
+        const bot = await verifyTelegramBot(token);
         sendJson(res, 200, { ok: true, bot });
         return;
       }
       if (method === 'POST' && pathname === '/api/notifiers/telegram/detect-chat') {
         const body = await readJsonBody(req);
-        const chats = await detectTelegramChats(String(body.botToken || ''));
+        const config = loadConfig();
+        const rawTok = String(body.botToken || '').trim();
+        const token = !rawTok || isMaskedSecret(rawTok) ? config.notifiers.telegram.botToken : rawTok;
+        const chats = await detectTelegramChats(token);
         sendJson(res, 200, { ok: true, chats });
         return;
       }
       if (method === 'POST' && pathname === '/api/notifiers/telegram/test') {
         const body = await readJsonBody(req);
         const config = loadConfig();
-        const token = String(body.botToken || config.notifiers.telegram.botToken || '');
+        const rawTok = String(body.botToken || '').trim();
+        const token = !rawTok || isMaskedSecret(rawTok) ? config.notifiers.telegram.botToken : rawTok;
         const chatId = String(body.chatId || config.notifiers.telegram.chatId || '');
         const msg =
           config.language === 'id'

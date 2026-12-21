@@ -726,6 +726,22 @@ code {
   margin: 3px 0 0;
 }
 
+.auth-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: grid;
+  place-items: center;
+  z-index: 200;
+  padding: 16px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  margin: 0;
+}
+
 .toast-container {
   position: fixed;
   right: 20px;

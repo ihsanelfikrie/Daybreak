@@ -1,7 +1,17 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stripDangerousKeys } from './security.js';
 import type { AuditResult, DaybreakConfig, DaybreakState } from './types.js';
+
+function chmodSafe(targetPath: string, mode: number): void {
+  if (process.platform === 'win32') return;
+  try {
+    fs.chmodSync(targetPath, mode);
+  } catch {
+    // Ignore on filesystems without POSIX permissions
+  }
+}
 
 export function getDataDir(): string {
   const custom = process.env.DAYBREAK_HOME?.trim();
@@ -14,8 +24,9 @@ export function getDataDir(): string {
 export function ensureDataDir(): string {
   const dir = getDataDir();
   if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
+  chmodSafe(dir, 0o700);
   return dir;
 }
 
@@ -30,8 +41,9 @@ export function getStatePath(): string {
 export function getWaAuthDir(): string {
   const dir = path.join(ensureDataDir(), 'wa_auth');
   if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
+  chmodSafe(dir, 0o700);
   return dir;
 }
 
@@ -105,7 +117,7 @@ export function loadConfig(): DaybreakConfig {
   }
   try {
     const raw = fs.readFileSync(filePath, 'utf-8');
-    const parsed = JSON.parse(raw) as Partial<DaybreakConfig>;
+    const parsed = stripDangerousKeys(JSON.parse(raw) as Partial<DaybreakConfig>);
     return {
       ...defaults,
       ...parsed,
@@ -176,15 +188,16 @@ export function loadState(): DaybreakState {
 }
 
 export function saveState(state: DaybreakState): void {
-  writeJsonSafe(getStatePath(), state, false);
+  writeJsonSafe(getStatePath(), state, true);
 }
 
 export function saveAuditSnapshots(audit: AuditResult): { jsonPath: string; txtPath: string } {
   const dir = ensureDataDir();
   const jsonPath = path.join(dir, 'daily_focus.json');
   const txtPath = path.join(dir, 'daily_focus.txt');
-  writeJsonSafe(jsonPath, audit, false);
-  fs.writeFileSync(txtPath, audit.summaryText, 'utf-8');
+  writeJsonSafe(jsonPath, audit, true);
+  fs.writeFileSync(txtPath, audit.summaryText, { encoding: 'utf-8', mode: 0o600 });
+  chmodSafe(txtPath, 0o600);
   return { jsonPath, txtPath };
 }
 

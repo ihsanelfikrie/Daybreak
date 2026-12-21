@@ -1,4 +1,5 @@
 import { addDaysToYMD, diffDays, formatPrettyDate, formatYMD, getWorkdayContext, getZonedParts, isValidYMD } from '../core/dates.js';
+import { safeFetch, sanitizeTaskUrl } from '../core/security.js';
 import type { IcalConnectorConfig, LocaleMode, NormalizedItem } from '../core/types.js';
 
 export interface IcalInspectResult {
@@ -261,25 +262,24 @@ async function fetchIcalRaw(url: string): Promise<string> {
   if (!/^https?:\/\//i.test(normalized)) {
     throw new Error('Link kalender harus berupa URL http://, https://, atau webcal:// (.ics).');
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
-  try {
-    const res = await fetch(normalized, {
-      headers: { 'User-Agent': 'Daybreak/0.1 (+https://github.com/ihsanelfikrie/Daybreak)' },
-      redirect: 'follow',
-      signal: controller.signal
-    });
-    if (!res.ok) {
-      throw new Error(`Gagal mengambil kalender .ics (HTTP ${res.status}).`);
-    }
-    const text = await res.text();
-    if (!text.includes('BEGIN:VCALENDAR')) {
-      throw new Error('Link tidak mengembalikan format kalender iCal (.ics) yang valid.');
-    }
-    return text;
-  } finally {
-    clearTimeout(timer);
+  const res = await safeFetch(
+    normalized,
+    {
+      headers: { 'User-Agent': 'Daybreak/0.1 (+https://github.com/ihsanelfikrie/Daybreak)' }
+    },
+    { timeoutMs: 25000 }
+  );
+  if (!res.ok) {
+    throw new Error(`Gagal mengambil kalender .ics (HTTP ${res.status}).`);
   }
+  const text = await res.text();
+  if (text.length > 10_000_000) {
+    throw new Error('File kalender .ics terlalu besar (> 10 MB).');
+  }
+  if (!text.includes('BEGIN:VCALENDAR')) {
+    throw new Error('Link tidak mengembalikan format kalender iCal (.ics) yang valid.');
+  }
+  return text;
 }
 
 export async function inspectIcalUrl(
@@ -332,6 +332,6 @@ export async function fetchIcalItems(
       status: e.date < ctx.calendarDate ? 'Past Event' : e.status,
       isDone: e.date < ctx.calendarDate,
       notes: e.notes,
-      url: e.url
+      url: sanitizeTaskUrl(e.url)
     }));
 }

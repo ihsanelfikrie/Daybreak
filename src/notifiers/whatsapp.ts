@@ -157,7 +157,14 @@ export class WhatsAppService extends EventEmitter {
             const msgId = msg.key?.id;
             if (msgId && this.sentMessageIds.has(msgId)) continue;
             const remoteJid = msg.key?.remoteJid;
-            if (!remoteJid || remoteJid === 'status@broadcast') continue;
+            if (
+              !remoteJid ||
+              remoteJid === 'status@broadcast' ||
+              remoteJid.endsWith('@g.us') ||
+              remoteJid.endsWith('@newsletter')
+            ) {
+              continue;
+            }
 
             const remoteDigits = remoteJid.split(':')[0].split('@')[0];
             const isSelfChat = Boolean(selfDigits && remoteDigits === selfDigits);

@@ -50,6 +50,7 @@ Usage:
   daybreak --send          Run sync and send notifications immediately, then exit
   daybreak --daemon        Run scheduler headlessly (no browser auto-open)
   daybreak --port <num>    Custom Web UI port (default: 3456)
+  daybreak --token <sec>   Protect Web UI/API with an access token (or DAYBREAK_ACCESS_TOKEN)
   daybreak --no-open       Start Web UI without auto-opening the browser
   daybreak --version       Show version
   daybreak --help          Show this help
@@ -58,6 +59,8 @@ Environment variables:
   DAYBREAK_HOME            Custom config/data directory (default: ~/.daybreak)
   DAYBREAK_PORT            Web UI port (default: 3456)
   DAYBREAK_HOST            Bind host (default: 127.0.0.1, use 0.0.0.0 in Docker)
+  DAYBREAK_ACCESS_TOKEN    Optional access token required for Web UI & /api/* routes
+  DAYBREAK_BLOCK_PRIVATE_FETCH  Set to "1" to block private/loopback URLs in remote connectors
 `);
 }
 
@@ -111,6 +114,8 @@ async function main(): Promise<void> {
 
   const portIdx = args.indexOf('--port');
   const customPort = portIdx !== -1 && args[portIdx + 1] ? Number(args[portIdx + 1]) : undefined;
+  const tokIdx = args.indexOf('--token');
+  const cliToken = tokIdx !== -1 && args[tokIdx + 1] ? args[tokIdx + 1] : undefined;
   const isAudit = args.includes('--audit') || args.includes('--no-wa');
   const isSend = args.includes('--send');
   const isDaemon = args.includes('--daemon');
@@ -138,7 +143,14 @@ async function main(): Promise<void> {
     });
   }
 
-  const { url } = await startWebServer({ port: customPort });
+  const { url } = await startWebServer({ port: customPort, accessToken: cliToken });
+  const bindHost = process.env.DAYBREAK_HOST ?? '127.0.0.1';
+  const isLoopback = bindHost === '127.0.0.1' || bindHost === 'localhost' || bindHost === '::1';
+  if (!isLoopback && !(cliToken || process.env.DAYBREAK_ACCESS_TOKEN)) {
+    console.warn(
+      '⚠️  WARNING: Daybreak is bound to a non-loopback address without DAYBREAK_ACCESS_TOKEN set!'
+    );
+  }
   scheduler.start();
   telegramPoller.syncWithConfig(config);
 

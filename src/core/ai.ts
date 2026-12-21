@@ -1,4 +1,5 @@
 import { answerLocally, buildAiContextMarkdown } from './qa.js';
+import { assertSafeHttpUrl, redactSensitiveText } from './security.js';
 import type { AiProviderType, AuditResult, DaybreakConfig } from './types.js';
 
 export interface AskResult {
@@ -45,7 +46,8 @@ async function callOpenAiCompatible(
   if (requireKey && !apiKey.trim()) {
     throw new Error('API Key belum diisi.');
   }
-  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const parsedBase = assertSafeHttpUrl(baseUrl);
+  const cleanBase = parsedBase.toString().replace(/\/+$/, '');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 35000);
   try {
@@ -140,10 +142,13 @@ async function callGemini(
   const timer = setTimeout(() => controller.abort(), 35000);
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey.trim()
+        },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: question }] }]
@@ -218,6 +223,7 @@ export async function askAssistant(
       return { provider, model, answer, contextMarkdown };
     }
   } catch (err) {
+    const safeMsg = redactSensitiveText(err instanceof Error ? err.message : String(err), [ai.apiKey]);
     if (options.allowLocalFallback) {
       const local = answerLocally(audit, question, config.language);
       return {
@@ -225,11 +231,11 @@ export async function askAssistant(
         model: 'daybreak-builtin',
         answer: local.answer,
         usedFallback: true,
-        fallbackNote: err instanceof Error ? err.message : String(err),
+        fallbackNote: safeMsg,
         contextMarkdown
       };
     }
-    throw err;
+    throw new Error(safeMsg);
   }
 
   const local = answerLocally(audit, question, config.language);

@@ -1,4 +1,5 @@
 import { parseFlexibleDate } from '../core/dates.js';
+import { isSafeObjectKey, safeFetch, sanitizeTaskUrl } from '../core/security.js';
 import type { JsonConnectorConfig, JsonMapping, NormalizedItem } from '../core/types.js';
 
 export interface JsonInspectResult {
@@ -15,7 +16,15 @@ function getByPath(obj: unknown, dotPath: string): unknown {
   if (!dotPath.trim()) return obj;
   let curr: unknown = obj;
   for (const part of dotPath.split('.')) {
-    if (curr && typeof curr === 'object' && part in (curr as Record<string, unknown>)) {
+    if (!isSafeObjectKey(part)) {
+      return undefined;
+    }
+    if (
+      curr &&
+      typeof curr === 'object' &&
+      !Array.isArray(curr) &&
+      Object.prototype.hasOwnProperty.call(curr, part)
+    ) {
       curr = (curr as Record<string, unknown>)[part];
     } else {
       return undefined;
@@ -93,24 +102,25 @@ async function fetchJsonPayload(url: string, headers?: Record<string, string>): 
   if (!/^https?:\/\//i.test(url.trim())) {
     throw new Error('Link JSON harus diawali http:// atau https://.');
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
-  try {
-    const res = await fetch(url.trim(), {
+  const res = await safeFetch(
+    url.trim(),
+    {
       headers: {
         Accept: 'application/json',
         'User-Agent': 'Daybreak/0.1 (+https://github.com/ihsanelfikrie/Daybreak)',
         ...(headers ?? {})
-      },
-      signal: controller.signal
-    });
-    if (!res.ok) {
-      throw new Error(`JSON endpoint error (HTTP ${res.status}).`);
-    }
-    return await res.json();
-  } finally {
-    clearTimeout(timer);
+      }
+    },
+    { timeoutMs: 25000 }
+  );
+  if (!res.ok) {
+    throw new Error(`JSON endpoint error (HTTP ${res.status}).`);
   }
+  const text = await res.text();
+  if (text.length > 10_000_000) {
+    throw new Error('Respons JSON terlalu besar (> 10 MB).');
+  }
+  return JSON.parse(text) as unknown;
 }
 
 function collectFlattenedFields(
@@ -202,7 +212,7 @@ export async function fetchJsonItems(
       status,
       isDone,
       notes: rawNotes ? String(rawNotes).trim() : undefined,
-      url: rawUrl ? String(rawUrl).trim() : undefined
+      url: rawUrl ? sanitizeTaskUrl(String(rawUrl)) : undefined
     });
   });
 

@@ -417,7 +417,7 @@
 
             <div class="form-actions" style="margin-top: 12px;">
               <button type="button" class="btn btn-primary btn-sm" id="copyMcpBtn" data-i18n="btnCopyMcp">Salin Config MCP</button>
-              <a class="btn btn-secondary btn-sm" href="/api/export/context.md" target="_blank" data-i18n="btnOpenCtxMd">Buka context.md</a>
+              <a class="btn btn-secondary btn-sm" href="/api/export/context.md" target="_blank" rel="noopener noreferrer" data-i18n="btnOpenCtxMd">Buka context.md</a>
             </div>
             <div class="divider"></div>
             <div id="mcpClientsBox" class="mcp-clients-box"></div>
@@ -503,6 +503,20 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <div class="auth-overlay hidden" id="authOverlay">
+    <div class="card auth-card">
+      <h2>Daybreak Locked</h2>
+      <p class="helper-text">Masukkan <code>DAYBREAK_ACCESS_TOKEN</code> untuk membuka dashboard lokal.</p>
+      <label class="field">
+        <span>Access Token</span>
+        <input type="password" id="authTokenInput" placeholder="Token..." />
+      </label>
+      <div class="form-actions">
+        <button type="button" class="btn btn-primary" id="authUnlockBtn">Unlock Daybreak</button>
+      </div>
+    </div>
   </div>
 
   <div class="toast-container" id="toastContainer"></div>

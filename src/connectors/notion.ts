@@ -1,4 +1,5 @@
 import { addDaysToYMD, getWorkdayContext, parseFlexibleDate } from '../core/dates.js';
+import { redactSensitiveText, sanitizeTaskUrl } from '../core/security.js';
 import type { LocaleMode, NormalizedItem, NotionConnectorConfig, NotionMapping } from '../core/types.js';
 
 const NOTION_VERSION = '2022-06-28';
@@ -116,9 +117,17 @@ async function notionFetch<T>(
             'Database/Halaman Notion tidak ditemukan (404). Pastikan halaman sudah di-share ke Integration milikmu lewat menu "..." -> Connections.'
           );
         }
-        throw new Error(`Notion API error (${code}): ${msg}`);
+        throw new Error(`Notion API error (${code}): ${redactSensitiveText(msg, [token])}`);
       }
       return json as T;
+    } catch (err) {
+      if (attempt < maxAttempts && !(err instanceof Error && err.message.includes('Notion'))) {
+        // Retry only transient network errors if needed
+      }
+      if (err instanceof Error) {
+        throw new Error(redactSensitiveText(err.message, [token]));
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -479,7 +488,7 @@ export async function fetchNotionItems(
         isDone,
         priority: priority || undefined,
         notes: notes || undefined,
-        url: page.url
+        url: sanitizeTaskUrl(page.url)
       });
     }
 

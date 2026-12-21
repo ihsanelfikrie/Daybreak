@@ -1,4 +1,5 @@
 import { parseFlexibleDate } from '../core/dates.js';
+import { safeFetch, sanitizeTaskUrl } from '../core/security.js';
 import type { GoogleSheetConnectorConfig, GoogleSheetMapping, NormalizedItem } from '../core/types.js';
 
 export interface SheetInspectResult {
@@ -112,14 +113,14 @@ async function fetchCsvRows(
   let lastErr: Error | null = null;
 
   for (const url of urls) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25000);
     try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'Daybreak/0.1 (+https://github.com/ihsanelfikrie/Daybreak)' },
-        redirect: 'follow',
-        signal: controller.signal
-      });
+      const res = await safeFetch(
+        url,
+        {
+          headers: { 'User-Agent': 'Daybreak/0.1 (+https://github.com/ihsanelfikrie/Daybreak)' }
+        },
+        { timeoutMs: 25000 }
+      );
       if (!res.ok) {
         lastErr = new Error(`Google Sheet HTTP ${res.status}`);
         continue;
@@ -143,11 +144,9 @@ async function fetchCsvRows(
       }
     } catch (err) {
       lastErr = err instanceof Error ? err : new Error(String(err));
-      if (lastErr.message.includes('privat')) {
+      if (lastErr.message.includes('privat') || lastErr.message.includes('diblokir')) {
         throw lastErr;
       }
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -285,7 +284,7 @@ export async function fetchGoogleSheetItems(
 
     const url =
       connector.mapping.urlCol !== undefined
-        ? (r[connector.mapping.urlCol] ?? '').trim() || undefined
+        ? sanitizeTaskUrl(r[connector.mapping.urlCol] ?? '')
         : undefined;
 
     items.push({
