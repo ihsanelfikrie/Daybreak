@@ -10,7 +10,8 @@ import {
 } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
-import { getWaAuthDir } from '../core/config.js';
+import { getWaAuthDir, loadConfig } from '../core/config.js';
+import { handleIncomingBotQuery } from './bot-handler.js';
 
 export type WhatsAppConnectionState =
   | 'disconnected'
@@ -66,6 +67,16 @@ export class WhatsAppService extends EventEmitter {
   private reconnectTimer: NodeJS.Timeout | null = null;
   private retryAttempt = 0;
   private manualStop = false;
+  private sentMessageIds = new Set<string>();
+
+  private rememberSentId(id: string | undefined | null): void {
+    if (!id) return;
+    this.sentMessageIds.add(id);
+    if (this.sentMessageIds.size > 200) {
+      const first = this.sentMessageIds.values().next().value;
+      if (first) this.sentMessageIds.delete(first);
+    }
+  }
 
   hasSavedSession(): boolean {
     const credsPath = path.join(getWaAuthDir(), 'creds.json');
@@ -125,6 +136,51 @@ export class WhatsAppService extends EventEmitter {
 
         this.sock = sock;
         sock.ev.on('creds.update', saveCreds);
+
+        sock.ev.on('messages.upsert', async ({ messages, type }) => {
+          if (type !== 'notify') return;
+          const config = loadConfig();
+          const waCfg = config.notifiers.whatsapp;
+          if (!waCfg.enabled || waCfg.interactiveBot === false) return;
+
+          const selfDigits = sock.user?.id?.split(':')[0].split('@')[0] ?? '';
+          let allowedTargetJid = '';
+          try {
+            if (waCfg.targetPhone.trim()) {
+              allowedTargetJid = formatWhatsAppJid(waCfg.targetPhone, waCfg.defaultCountryCode, sock.user?.id);
+            }
+          } catch {
+            allowedTargetJid = '';
+          }
+
+          for (const msg of messages) {
+            const msgId = msg.key?.id;
+            if (msgId && this.sentMessageIds.has(msgId)) continue;
+            const remoteJid = msg.key?.remoteJid;
+            if (!remoteJid || remoteJid === 'status@broadcast') continue;
+
+            const remoteDigits = remoteJid.split(':')[0].split('@')[0];
+            const isSelfChat = Boolean(selfDigits && remoteDigits === selfDigits);
+            const isConfiguredTarget = Boolean(allowedTargetJid && remoteJid === allowedTargetJid);
+            if (!isSelfChat && !isConfiguredTarget) continue;
+
+            const bodyText =
+              msg.message?.conversation ||
+              msg.message?.extendedTextMessage?.text ||
+              '';
+            const trimmed = bodyText.trim();
+            // Require explicit / or ! command prefix so ordinary self-notes do not trigger replies
+            if (!trimmed.startsWith('/') && !trimmed.startsWith('!')) continue;
+
+            try {
+              const reply = await handleIncomingBotQuery(trimmed);
+              const sent = await sock.sendMessage(remoteJid, { text: reply });
+              this.rememberSentId(sent?.key?.id);
+            } catch {
+              // Keep listener alive on transient send failure
+            }
+          }
+        });
 
         sock.ev.on('connection.update', async (update) => {
           const { connection, lastDisconnect, qr } = update;
@@ -239,6 +295,7 @@ export class WhatsAppService extends EventEmitter {
     }
     const jid = formatWhatsAppJid(targetPhone, defaultCountryCode, this.sock.user?.id);
     const res = await this.sock.sendMessage(jid, { text });
+    this.rememberSentId(res?.key?.id);
     return res?.key?.id ?? 'sent';
   }
 

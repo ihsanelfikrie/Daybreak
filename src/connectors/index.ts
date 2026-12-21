@@ -1,4 +1,5 @@
 import type { DaybreakConfig, NormalizedItem, SourceStatus } from '../core/types.js';
+import { fetchDemoItems } from './demo.js';
 import { fetchGoogleSheetItems } from './google-sheet.js';
 import { fetchIcalItems } from './ical.js';
 import { fetchJsonItems } from './json-link.js';
@@ -20,6 +21,8 @@ export async function fetchAllConnectors(
           items = await fetchIcalItems(connector, config.timezone);
         } else if (connector.type === 'json') {
           items = await fetchJsonItems(connector, config.timezone);
+        } else if (connector.type === 'demo') {
+          items = fetchDemoItems(connector, config.timezone, config.language);
         }
         return {
           items,

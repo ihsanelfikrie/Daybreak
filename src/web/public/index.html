@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Daybreak — Local Assistant & Link Reminder</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -48,6 +50,7 @@
             </div>
             <div class="onboarding-actions">
               <button class="btn btn-primary" id="startWizardBtn" data-i18n="btnStartSetup">Tambahkan Link Pertama</button>
+              <button class="btn btn-secondary" id="tryDemoBtn" data-i18n="btnTryDemo">Coba Data Demo (1 Klik)</button>
               <button class="btn btn-secondary" id="goChannelsBtn" data-i18n="btnSetupNotif">Setup WhatsApp / Telegram</button>
             </div>
           </div>
@@ -229,7 +232,9 @@
 
             <div class="form-actions">
               <button class="btn btn-primary" id="inspectLinkBtn" data-i18n="btnInspectLink">Periksa &amp; Baca Link</button>
+              <button type="button" class="btn btn-secondary hidden" id="createNotionDbBtn" data-i18n="btnCreateNotionDb">Buatkan DB Notion Otomatis</button>
             </div>
+            <p class="hint hidden" id="createNotionDbHint" data-i18n="hintCreateNotionDb">Belum punya database? Tempel link halaman Notion kosong di atas lalu klik Buatkan DB Notion Otomatis.</p>
 
             <!-- Mapping Preview Box -->
             <div class="inspect-result hidden" id="inspectResultBox">
@@ -275,6 +280,10 @@
               <input type="checkbox" id="waEnabledInput" />
               <span data-i18n="enableWa">Aktifkan pengingat WhatsApp</span>
             </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="waInteractiveBotInput" />
+              <span data-i18n="enableWaBot">Aktifkan balas perintah WA 2-arah (/belum, /sudah, /tertinggal)</span>
+            </label>
             <div class="wa-qr-area" id="waQrBox">
               <p class="helper-text" data-i18n="waQrHint">Klik "Hubungkan / Scan QR" lalu scan lewat WhatsApp &rarr; Perangkat Tertaut.</p>
             </div>
@@ -306,6 +315,10 @@
             <label class="checkbox-inline">
               <input type="checkbox" id="tgEnabledInput" />
               <span data-i18n="enableTg">Aktifkan pengingat Telegram</span>
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="tgInteractiveBotInput" />
+              <span data-i18n="enableTgBot">Aktifkan bot Telegram 2-arah</span>
             </label>
             <p class="helper-text" data-i18n="tgGuide">Buat bot di <code>@BotFather</code>, tempel tokennya, kirim <code>/start</code> ke botmu, lalu klik Deteksi Chat ID.</p>
             <label class="field">
@@ -406,6 +419,8 @@
               <button type="button" class="btn btn-primary btn-sm" id="copyMcpBtn" data-i18n="btnCopyMcp">Salin Config MCP</button>
               <a class="btn btn-secondary btn-sm" href="/api/export/context.md" target="_blank" data-i18n="btnOpenCtxMd">Buka context.md</a>
             </div>
+            <div class="divider"></div>
+            <div id="mcpClientsBox" class="mcp-clients-box"></div>
           </div>
         </div>
       </section>
@@ -468,6 +483,14 @@
             </label>
           </div>
 
+          <div class="divider"></div>
+          <div class="autostart-box">
+            <div>
+              <strong data-i18n="lblAutostart">Auto-Start saat Laptop Menyala</strong>
+              <p class="hint" id="autostartStatusText">Checking autostart...</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="autostartToggleBtn" data-i18n="btnAutostartEnable">Aktifkan Autostart</button>
+          </div>
           <div class="divider"></div>
           <div class="data-dir-info">
             <span data-i18n="lblDataDir">Lokasi config &amp; snapshot lokal:</span>

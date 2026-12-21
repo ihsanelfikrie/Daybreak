@@ -60,12 +60,14 @@ export function createDefaultConfig(): DaybreakConfig {
       whatsapp: {
         enabled: false,
         targetPhone: '',
-        defaultCountryCode: lang === 'id' ? '62' : ''
+        defaultCountryCode: lang === 'id' ? '62' : '',
+        interactiveBot: true
       },
       telegram: {
         enabled: false,
         botToken: '',
-        chatId: ''
+        chatId: '',
+        interactiveBot: true
       },
       desktop: {
         enabled: true

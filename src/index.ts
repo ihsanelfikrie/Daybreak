@@ -4,9 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { askAssistant } from './core/ai.js';
+import { disableAutostart, enableAutostart, getAutostartStatus } from './core/autostart.js';
 import { getDataDir, loadConfig, loadLastAudit } from './core/config.js';
 import { scheduler } from './core/scheduler.js';
 import { startMcpServer } from './mcp/server.js';
+import { telegramPoller } from './notifiers/telegram.js';
 import { whatsappService } from './notifiers/whatsapp.js';
 import { startWebServer } from './web/server.js';
 
@@ -44,6 +46,7 @@ Usage:
   daybreak --audit         Run one-time sync, save daily_focus.json/.txt, print summary
   daybreak --ask "<q>"     Ask Daybreak about today's tasks (done, pending, overdue, etc.)
   daybreak --mcp           Start stdio MCP server for Antigravity, Claude, Codex, and Cursor
+  daybreak --autostart <on|off|status>  Configure run-on-login background service (Mac/Win/Linux)
   daybreak --send          Run sync and send notifications immediately, then exit
   daybreak --daemon        Run scheduler headlessly (no browser auto-open)
   daybreak --port <num>    Custom Web UI port (default: 3456)
@@ -77,6 +80,21 @@ async function main(): Promise<void> {
 
   if (args.includes('--mcp')) {
     startMcpServer();
+    return;
+  }
+
+  const autoIdx = args.indexOf('--autostart');
+  if (autoIdx !== -1) {
+    const mode = (args[autoIdx + 1] || 'status').toLowerCase();
+    const st =
+      mode === 'on' || mode === 'enable'
+        ? enableAutostart()
+        : mode === 'off' || mode === 'disable'
+        ? disableAutostart()
+        : getAutostartStatus();
+    console.log(
+      `Autostart (${st.mechanism}): ${st.enabled ? 'ENABLED' : 'DISABLED'}\nFile: ${st.filePath}`
+    );
     return;
   }
 
@@ -122,6 +140,7 @@ async function main(): Promise<void> {
 
   const { url } = await startWebServer({ port: customPort });
   scheduler.start();
+  telegramPoller.syncWithConfig(config);
 
   console.log(`\n☀️  Daybreak is running at ${url}`);
   console.log(`📁 Local data directory: ${getDataDir()}`);
@@ -133,6 +152,7 @@ async function main(): Promise<void> {
 
   const shutdown = async () => {
     scheduler.stop();
+    telegramPoller.stop();
     await whatsappService.disconnect(false);
     process.exit(0);
   };

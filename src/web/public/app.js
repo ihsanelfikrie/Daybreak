@@ -95,7 +95,14 @@ const I18N = {
     waTitle: 'WhatsApp (Lokal)',
     tgBadge: 'Opsional · Stabil',
     btnCancelEdit: 'Batal Edit',
-    waStabilityNote: 'Catatan: WhatsApp berjalan lokal lewat WhatsApp Web. Untuk server/Docker 24 jam tanpa scan ulang QR, Telegram lebih stabil.'
+    waStabilityNote: 'Catatan: WhatsApp berjalan lokal lewat WhatsApp Web. Untuk server/Docker 24 jam tanpa scan ulang QR, Telegram lebih stabil.',
+    btnTryDemo: 'Coba Data Demo (1 Klik)',
+    btnCreateNotionDb: 'Buatkan DB Notion Otomatis',
+    hintCreateNotionDb: 'Belum punya database? Tempel link halaman Notion kosong di atas lalu klik Buatkan DB Notion Otomatis.',
+    enableWaBot: 'Aktifkan balas perintah WA 2-arah (/belum, /sudah, /tertinggal)',
+    enableTgBot: 'Aktifkan bot Telegram 2-arah',
+    lblAutostart: 'Auto-Start saat Laptop Menyala',
+    btnAutostartEnable: 'Aktifkan Autostart'
   },
   en: {
     tabDashboard: 'Focus Radar',
@@ -193,7 +200,14 @@ const I18N = {
     waTitle: 'WhatsApp (Local)',
     tgBadge: 'Optional · Stable',
     btnCancelEdit: 'Cancel Edit',
-    waStabilityNote: 'Note: WhatsApp uses a local WhatsApp Web session. For 24/7 headless servers without QR re-scans, Telegram Bot is recommended.'
+    waStabilityNote: 'Note: WhatsApp uses a local WhatsApp Web session. For 24/7 headless servers without QR re-scans, Telegram Bot is recommended.',
+    btnTryDemo: 'Try Demo Data (1-Click)',
+    btnCreateNotionDb: 'Auto-Create Notion DB',
+    hintCreateNotionDb: 'No database yet? Paste a blank Notion Page link above and click Auto-Create Notion DB.',
+    enableWaBot: 'Enable 2-way WA bot commands (/belum, /sudah, /tertinggal)',
+    enableTgBot: 'Enable 2-way Telegram bot commands',
+    lblAutostart: 'Auto-Start on Login',
+    btnAutostartEnable: 'Enable Autostart'
   }
 };
 
@@ -207,7 +221,9 @@ let appState = {
   editingConnectorId: null,
   searchQuery: '',
   mcpSnippets: null,
-  selectedMcpTab: 'json'
+  selectedMcpTab: 'json',
+  mcpClients: [],
+  autostart: null
 };
 
 const $ = (id) => document.getElementById(id);
@@ -310,6 +326,7 @@ function renderTaskList(containerId, items, emptyText) {
     container.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
     return;
   }
+  const isId = appState.config?.language !== 'en';
   container.innerHTML = items
     .map((item) => {
       const badgeClass =
@@ -321,6 +338,13 @@ function renderTaskList(containerId, items, emptyText) {
       const urgentPill = item.urgentReason
         ? `<span class="badge badge-danger">${escapeHtml(item.urgentReason)}</span>`
         : '';
+      const actionsHtml =
+        item.actionable && item.externalId
+          ? `
+            <button type="button" class="btn btn-success btn-xs js-item-action" data-source="${escapeHtml(item.sourceId)}" data-item="${escapeHtml(item.externalId)}" data-action="done" title="${isId ? 'Tandai Selesai' : 'Mark Done'}">✓ ${isId ? 'Selesai' : 'Done'}</button>
+            <button type="button" class="btn btn-secondary btn-xs js-item-action" data-source="${escapeHtml(item.sourceId)}" data-item="${escapeHtml(item.externalId)}" data-action="tomorrow" data-due="${escapeHtml(item.dueDate || '')}" title="${isId ? 'Geser ke Besok' : 'Move to Tomorrow'}">+1${isId ? 'h' : 'd'}</button>
+          `
+          : '';
       const linkHtml = item.url
         ? `<a href="${escapeHtml(item.url)}" target="_blank" class="btn btn-ghost btn-xs">Open</a>`
         : '';
@@ -337,7 +361,10 @@ function renderTaskList(containerId, items, emptyText) {
             </div>
             ${item.notes ? `<div class="task-notes">${escapeHtml(item.notes.slice(0, 120))}</div>` : ''}
           </div>
-          ${linkHtml}
+          <div class="task-actions">
+            ${actionsHtml}
+            ${linkHtml}
+          </div>
         </div>
       `;
     })
@@ -451,7 +478,7 @@ function renderSavedConnectors() {
           </div>
         </div>
         <div class="btn-group">
-          <button class="btn btn-secondary btn-xs" onclick="editConnector('${escapeHtml(c.id)}')">Edit</button>
+          ${c.type === 'demo' ? '' : `<button class="btn btn-secondary btn-xs" onclick="editConnector('${escapeHtml(c.id)}')">Edit</button>`}
           <button class="btn btn-secondary btn-xs" onclick="toggleConnector('${escapeHtml(c.id)}', ${!c.enabled})">
             ${c.enabled ? (isId ? 'Aktif' : 'Active') : (isId ? 'Nonaktif' : 'Paused')}
           </button>
@@ -496,10 +523,12 @@ function populateFormsFromConfig() {
   applyLanguage(c.language || 'id');
   $('notionTokenInput').value = c.notionToken || '';
   $('waEnabledInput').checked = Boolean(c.notifiers?.whatsapp?.enabled);
+  $('waInteractiveBotInput').checked = c.notifiers?.whatsapp?.interactiveBot !== false;
   $('waTargetInput').value = c.notifiers?.whatsapp?.targetPhone || '';
   $('waCountryCodeInput').value = c.notifiers?.whatsapp?.defaultCountryCode ?? '';
 
   $('tgEnabledInput').checked = Boolean(c.notifiers?.telegram?.enabled);
+  $('tgInteractiveBotInput').checked = c.notifiers?.telegram?.interactiveBot !== false;
   $('tgTokenInput').value = c.notifiers?.telegram?.botToken || '';
   $('tgChatIdInput').value = c.notifiers?.telegram?.chatId || '';
 
@@ -543,6 +572,64 @@ function renderMcpSnippet() {
   else if (tab === 'codex') $('mcpSnippetBox').textContent = s.codexToml;
   else if (tab === 'claude-cli') $('mcpSnippetBox').textContent = s.claudeCli;
   else $('mcpSnippetBox').textContent = `${window.location.origin}/api/export/context.md`;
+}
+
+function renderMcpClients(clients) {
+  const box = $('mcpClientsBox');
+  if (!box) return;
+  const list = clients || [];
+  if (list.length === 0) {
+    box.innerHTML = '';
+    return;
+  }
+  const title = tMsg('Install Otomatis 1-Klik ke AI Client Lokal', '1-Click Auto-Install for Local AI Clients');
+  box.innerHTML = `
+    <div class="mcp-clients-title">${escapeHtml(title)}</div>
+    ${list
+      .map((c) => {
+        const statusBadge = c.installed
+          ? `<span class="badge badge-success">${tMsg('Terpasang', 'Installed')}</span>`
+          : c.exists
+          ? `<span class="badge badge-info">${tMsg('Terdeteksi', 'Detected')}</span>`
+          : `<span class="badge badge-neutral">${tMsg('Belum Ada Config', 'Not Found')}</span>`;
+        const btnLabel = c.installed ? tMsg('Update Config', 'Reinstall') : tMsg('Install 1-Klik', 'Auto-Install');
+        return `
+          <div class="mcp-client-row">
+            <div class="mcp-client-info">
+              <div class="mcp-client-head">
+                <strong>${escapeHtml(c.name)}</strong>
+                ${statusBadge}
+              </div>
+              <code class="muted-code">${escapeHtml(c.configPath)}</code>
+            </div>
+            <button type="button" class="btn ${c.installed ? 'btn-secondary' : 'btn-primary'} btn-xs js-mcp-install" data-client-id="${escapeHtml(c.id)}">${escapeHtml(btnLabel)}</button>
+          </div>
+        `;
+      })
+      .join('')}
+  `;
+}
+
+function renderAutostart(status) {
+  const txt = $('autostartStatusText');
+  const btn = $('autostartToggleBtn');
+  if (!txt || !btn || !status) return;
+  const stateLabel = status.enabled
+    ? tMsg('Aktif (Jalan otomatis saat login)', 'Enabled (Runs automatically on login)')
+    : tMsg('Nonaktif', 'Disabled');
+  txt.textContent = `${status.mechanism}: ${stateLabel} · ${status.filePath}`;
+  btn.textContent = status.enabled
+    ? tMsg('Nonaktifkan Autostart', 'Disable Autostart')
+    : tMsg('Aktifkan Autostart', 'Enable Autostart');
+  btn.classList.toggle('btn-danger', Boolean(status.enabled));
+  btn.classList.toggle('btn-secondary', !status.enabled);
+  btn.disabled = !status.supported;
+}
+
+function updateConnectorActionButtons() {
+  const isNotion = appState.selectedType === 'notion';
+  $('createNotionDbBtn')?.classList.toggle('hidden', !isNotion);
+  $('createNotionDbHint')?.classList.toggle('hidden', !isNotion);
 }
 
 function renderMappingUI(type, result) {
@@ -894,6 +981,24 @@ async function init() {
   } catch {
     // Non-fatal
   }
+
+  try {
+    const clientsRes = await api('/api/mcp/clients');
+    appState.mcpClients = clientsRes.clients || [];
+    renderMcpClients(appState.mcpClients);
+  } catch {
+    // Non-fatal
+  }
+
+  try {
+    const asRes = await api('/api/autostart');
+    appState.autostart = asRes.autostart;
+    renderAutostart(appState.autostart);
+  } catch {
+    // Non-fatal
+  }
+
+  updateConnectorActionButtons();
 }
 
 async function runAsk(questionText) {
@@ -1050,6 +1155,8 @@ $('langToggleBtn').addEventListener('click', async () => {
     applyLanguage(next);
     renderSavedConnectors();
     renderWhatsAppState(appState.whatsapp);
+    renderMcpClients(appState.mcpClients);
+    renderAutostart(appState.autostart);
     if ((appState.config?.connectors || []).some((c) => c.enabled)) {
       await runSync(false);
     } else {
@@ -1090,6 +1197,7 @@ document.querySelectorAll('#connectorTypePills .type-pill').forEach((pill) => {
     pill.classList.add('active');
     document.querySelectorAll('.connector-form').forEach((f) => f.classList.add('hidden'));
     $(`form-${appState.selectedType}`).classList.remove('hidden');
+    updateConnectorActionButtons();
   });
 });
 
@@ -1340,11 +1448,13 @@ $('saveChannelsBtn').addEventListener('click', async () => {
       notifiers: {
         whatsapp: {
           enabled: $('waEnabledInput').checked,
+          interactiveBot: $('waInteractiveBotInput').checked,
           targetPhone: $('waTargetInput').value.trim(),
           defaultCountryCode: $('waCountryCodeInput').value.trim()
         },
         telegram: {
           enabled: $('tgEnabledInput').checked,
+          interactiveBot: $('tgInteractiveBotInput').checked,
           botToken: $('tgTokenInput').value.trim(),
           chatId: $('tgChatIdInput').value.trim()
         },
@@ -1386,6 +1496,135 @@ $('saveSettingsBtn').addEventListener('click', async () => {
     renderDashboard();
   } catch (err) {
     showToast(err.message, 'error');
+  }
+});
+
+window.itemQuickAction = async (sourceId, itemId, action, dueDate = '') => {
+  const res = await api('/api/items/action', 'POST', { sourceId, itemId, action, dueDate });
+  appState.audit = res.audit;
+  renderDashboard();
+  showToast(
+    action === 'done'
+      ? tMsg('Tugas ditandai selesai!', 'Task marked as done!')
+      : tMsg('Deadline digeser +1 hari (besok)!', 'Deadline moved to tomorrow!'),
+    'success'
+  );
+};
+
+window.installMcp = async (clientId) => {
+  const res = await api('/api/mcp/install', 'POST', { clientId });
+  appState.mcpClients = res.clients || [];
+  renderMcpClients(appState.mcpClients);
+  const backupNote = res.backupPath ? ` (backup: ${res.backupPath})` : '';
+  showToast(
+    tMsg(`MCP terpasang di ${res.configPath}${backupNote}`, `MCP installed at ${res.configPath}${backupNote}`),
+    'success'
+  );
+};
+
+document.addEventListener('click', async (e) => {
+  const itemBtn = e.target.closest('.js-item-action');
+  if (itemBtn) {
+    itemBtn.disabled = true;
+    try {
+      await window.itemQuickAction(
+        itemBtn.dataset.source,
+        itemBtn.dataset.item,
+        itemBtn.dataset.action,
+        itemBtn.dataset.due || ''
+      );
+    } catch (err) {
+      showToast(err.message, 'error');
+      itemBtn.disabled = false;
+    }
+    return;
+  }
+
+  const mcpBtn = e.target.closest('.js-mcp-install');
+  if (mcpBtn) {
+    mcpBtn.disabled = true;
+    try {
+      await window.installMcp(mcpBtn.dataset.clientId);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      mcpBtn.disabled = false;
+    }
+  }
+});
+
+$('tryDemoBtn').addEventListener('click', async () => {
+  const btn = $('tryDemoBtn');
+  btn.disabled = true;
+  try {
+    const res = await api('/api/demo', 'POST', {});
+    appState.config = res.config;
+    appState.audit = res.audit;
+    renderDashboard();
+    renderSavedConnectors();
+    showToast(
+      tMsg(
+        'Data demo dimuat! Coba klik "✓ Selesai", "+1h", atau Tanya Daybreak.',
+        'Demo data loaded! Try "✓ Done", "+1d", or Ask Daybreak.'
+      ),
+      'success'
+    );
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('createNotionDbBtn').addEventListener('click', async () => {
+  const btn = $('createNotionDbBtn');
+  const token = $('notionTokenInput').value.trim();
+  const url = $('notionUrlInput').value.trim();
+  if (!url) {
+    showToast(
+      tMsg('Tempel link halaman Notion tempat database ingin dibuat.', 'Paste the Notion page link where the database should be created.'),
+      'error'
+    );
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const res = await api('/api/connectors/notion/create-template', 'POST', { token, url });
+    appState.config = res.config;
+    appState.audit = res.audit;
+    populateFormsFromConfig();
+    renderSavedConnectors();
+    renderDashboard();
+    resetConnectorEditor();
+    switchTab('dashboard');
+    showToast(
+      tMsg('Database Notion starter dibuat & disinkronkan!', 'Starter Notion database created & synced!'),
+      'success'
+    );
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('autostartToggleBtn').addEventListener('click', async () => {
+  const btn = $('autostartToggleBtn');
+  btn.disabled = true;
+  try {
+    const nextEnabled = !Boolean(appState.autostart?.enabled);
+    const res = await api('/api/autostart', 'POST', { enabled: nextEnabled });
+    appState.autostart = res.autostart;
+    renderAutostart(appState.autostart);
+    showToast(
+      nextEnabled
+        ? tMsg('Autostart diaktifkan!', 'Autostart enabled!')
+        : tMsg('Autostart dinonaktifkan.', 'Autostart disabled.'),
+      'success'
+    );
+  } catch (err) {
+    showToast(err.message, 'error');
+    btn.disabled = false;
   }
 });
 

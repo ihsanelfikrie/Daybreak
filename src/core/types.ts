@@ -1,11 +1,12 @@
 export type LocaleMode = 'id' | 'en';
 
-export type ConnectorType = 'notion' | 'google-sheet' | 'ical' | 'json';
+export type ConnectorType = 'notion' | 'google-sheet' | 'ical' | 'json' | 'demo';
 
 export interface NotionMapping {
   titleProp: string;
   dateProp: string;
   statusProp?: string;
+  statusPropType?: 'status' | 'select' | 'checkbox';
   doneValues: string[];
   priorityProp?: string;
   notesProp?: string;
@@ -75,22 +76,33 @@ export interface JsonConnectorConfig {
   mapping: JsonMapping;
 }
 
+export interface DemoConnectorConfig {
+  id: string;
+  type: 'demo';
+  name: string;
+  enabled: boolean;
+  url: string;
+}
+
 export type ConnectorConfig =
   | NotionConnectorConfig
   | GoogleSheetConnectorConfig
   | IcalConnectorConfig
-  | JsonConnectorConfig;
+  | JsonConnectorConfig
+  | DemoConnectorConfig;
 
 export interface NotifierConfig {
   whatsapp: {
     enabled: boolean;
     targetPhone: string;
     defaultCountryCode: string;
+    interactiveBot?: boolean;
   };
   telegram: {
     enabled: boolean;
     botToken: string;
     chatId: string;
+    interactiveBot?: boolean;
   };
   desktop: {
     enabled: boolean;
@@ -128,6 +140,8 @@ export interface DaybreakState {
 
 export interface NormalizedItem {
   id: string;
+  externalId?: string;
+  actionable?: boolean;
   sourceId: string;
   sourceName: string;
   sourceType: ConnectorType;

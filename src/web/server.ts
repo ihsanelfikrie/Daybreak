@@ -2,19 +2,27 @@ import fs from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clearDemoItems, mutateDemoItem, seedDemoItems } from '../connectors/demo.js';
 import { inspectGoogleSheet } from '../connectors/google-sheet.js';
 import { inspectIcalUrl } from '../connectors/ical.js';
 import { inspectJsonUrl } from '../connectors/json-link.js';
-import { inspectNotionLink } from '../connectors/notion.js';
+import {
+  createNotionStarterDatabase,
+  inspectNotionLink,
+  markNotionPageDone,
+  rescheduleNotionPage
+} from '../connectors/notion.js';
 import { askAssistant, buildCopyablePrompt } from '../core/ai.js';
+import { disableAutostart, enableAutostart, getAutostartStatus } from '../core/autostart.js';
 import { bucketItems } from '../core/bucketing.js';
 import { getDataDir, loadConfig, loadLastAudit, loadState, saveConfig } from '../core/config.js';
-import { getWorkdayContext } from '../core/dates.js';
+import { addDaysToYMD, getWorkdayContext } from '../core/dates.js';
 import { buildAiContextMarkdown, QUESTION_SHORTCUTS } from '../core/qa.js';
 import { scheduler } from '../core/scheduler.js';
 import type { AiProviderType, ConnectorConfig, DaybreakConfig } from '../core/types.js';
+import { detectMcpClients, installMcpForClient, type McpClientId } from '../mcp/installer.js';
 import { sendDesktopNotification } from '../notifiers/desktop.js';
-import { detectTelegramChats, sendTelegramMessage, verifyTelegramBot } from '../notifiers/telegram.js';
+import { detectTelegramChats, sendTelegramMessage, telegramPoller, verifyTelegramBot } from '../notifiers/telegram.js';
 import { whatsappService } from '../notifiers/whatsapp.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -226,7 +234,92 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
               : current.ai
         };
         const saved = saveConfig(updated);
+        telegramPoller.syncWithConfig(saved);
         sendJson(res, 200, { ok: true, config: saved });
+        return;
+      }
+
+      // Auto-create a ready-to-use Notion Database inside an existing Notion Page
+      if (method === 'POST' && pathname === '/api/connectors/notion/create-template') {
+        const body = await readJsonBody(req);
+        const config = loadConfig();
+        const token = String(body.token || config.notionToken || '').trim();
+        const pageUrl = String(body.url || '').trim();
+        const created = await createNotionStarterDatabase(token, pageUrl, config.language, config.timezone);
+
+        if (token) {
+          config.notionToken = token;
+        }
+        const newConnector: ConnectorConfig = {
+          id: `conn_${Date.now()}`,
+          type: 'notion',
+          name: created.title,
+          enabled: true,
+          url: created.url,
+          databaseId: created.databaseId,
+          mapping: created.mapping
+        };
+        config.connectors.push(newConnector);
+        const saved = saveConfig(config);
+        const { audit } = await scheduler.runSync({ notify: false });
+        sendJson(res, 200, { ok: true, connector: newConnector, config: saved, audit });
+        return;
+      }
+
+      // Activate built-in Demo Mode (instant sample tasks)
+      if (method === 'POST' && pathname === '/api/demo') {
+        const config = loadConfig();
+        seedDemoItems(config.timezone, config.language, true);
+        let demoConn = config.connectors.find((c) => c.type === 'demo');
+        if (!demoConn) {
+          demoConn = {
+            id: 'demo_workspace',
+            type: 'demo',
+            name: config.language === 'id' ? 'Demo Workspace (Contoh)' : 'Demo Workspace (Sample)',
+            enabled: true,
+            url: 'daybreak://demo'
+          };
+          config.connectors.push(demoConn);
+        } else {
+          demoConn.enabled = true;
+        }
+        const saved = saveConfig(config);
+        const { audit } = await scheduler.runSync({ notify: false });
+        sendJson(res, 200, { ok: true, config: saved, audit });
+        return;
+      }
+
+      // Quick Actions directly from Dashboard (Mark Done / Tomorrow +1d)
+      if (method === 'POST' && pathname === '/api/items/action') {
+        const body = await readJsonBody(req);
+        const config = loadConfig();
+        const sourceId = String(body.sourceId || '');
+        const itemId = String(body.itemId || '');
+        const action = body.action === 'tomorrow' ? 'tomorrow' : 'done';
+        const currentDue = String(body.dueDate || '');
+
+        const conn = config.connectors.find((c) => c.id === sourceId);
+        if (!conn) {
+          sendError(res, 404, 'Sumber tugas tidak ditemukan.');
+          return;
+        }
+
+        if (conn.type === 'demo') {
+          mutateDemoItem(itemId, action, config.language, config.timezone);
+        } else if (conn.type === 'notion') {
+          if (action === 'done') {
+            await markNotionPageDone(conn, config.notionToken, itemId);
+          } else {
+            const baseDate = currentDue || getWorkdayContext(new Date(), config.timezone, config.workdayRolloverHour).workdayDate;
+            await rescheduleNotionPage(conn, config.notionToken, itemId, addDaysToYMD(baseDate, 1));
+          }
+        } else {
+          sendError(res, 400, 'Aksi cepat hanya tersedia untuk konektor Notion dan Demo.');
+          return;
+        }
+
+        const { audit } = await scheduler.runSync({ notify: false });
+        sendJson(res, 200, { ok: true, audit });
         return;
       }
 
@@ -310,7 +403,11 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
           return;
         }
         if (method === 'DELETE') {
+          const removed = config.connectors[idx];
           config.connectors.splice(idx, 1);
+          if (removed?.type === 'demo') {
+            clearDemoItems();
+          }
           const saved = saveConfig(config);
           sendJson(res, 200, { ok: true, config: saved });
           return;
@@ -480,6 +577,35 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         return;
       }
 
+      if (method === 'GET' && pathname === '/api/mcp/clients') {
+        sendJson(res, 200, { ok: true, clients: detectMcpClients() });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/mcp/install') {
+        const body = await readJsonBody(req);
+        const clientId = String(body.clientId || '') as McpClientId;
+        if (!['claude-desktop', 'cursor', 'claude-code', 'codex'].includes(clientId)) {
+          sendError(res, 400, 'Client MCP tidak dikenali.');
+          return;
+        }
+        const installed = installMcpForClient(clientId);
+        sendJson(res, 200, { ok: true, ...installed, clients: detectMcpClients() });
+        return;
+      }
+
+      if (method === 'GET' && pathname === '/api/autostart') {
+        sendJson(res, 200, { ok: true, autostart: getAutostartStatus() });
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/autostart') {
+        const body = await readJsonBody(req);
+        const status = body.enabled ? enableAutostart() : disableAutostart();
+        sendJson(res, 200, { ok: true, autostart: status });
+        return;
+      }
+
       // Export snapshots
       if (method === 'GET' && pathname === '/api/export/focus.json') {
         const audit = loadLastAudit();
@@ -512,6 +638,7 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
   });
 
   server.on('close', () => {
+    telegramPoller.stop();
     whatsappService.off('update', onWaUpdate);
     scheduler.off('audit', onAudit);
     scheduler.off('log', onLog);

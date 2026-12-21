@@ -11,18 +11,22 @@ No manual database ID hunting. No editing source code. 100% local on Windows, ma
 
 Most reminder scripts require editing hardcoded tokens, hunting 32-character database IDs, or maintaining separate Python + Node environments. **Daybreak** bundles everything into one lightweight Node.js package with a browser-based Setup Wizard:
 
-1. **Paste-Link Connectors:**
-   - **Notion:** Paste your Integration Token + database (or page!) URL. Daybreak extracts the ID, auto-discovers inline child databases if needed, and maps Title / Date / Status columns for you.
+1. **Instant Try & Paste-Link Connectors:**
+   - **1-Click Demo Mode:** Try the full dashboard, shortcuts, and quick actions immediately with sample tasks before linking any account.
+   - **Notion (Connect or Auto-Create DB):** Paste your Integration Token + database URL—or paste any blank Notion Page URL and click **Auto-Create Notion DB** to scaffold a ready-to-use tracker automatically.
    - **Google Sheets:** Paste a shared Google Sheet link (`Anyone with the link`). Daybreak parses headers, previews date parsing, and lets you map columns from dropdowns.
    - **iCal (`.ics` / `webcal://`):** Connect Google Calendar, Apple Calendar, or university feeds.
    - **JSON Endpoint:** Connect any REST/JSON feed with automatic array & key detection.
-2. **Night-Owl Workday Rollover:** Set when *your* day rolls over (e.g., `06:00` instead of `00:00`) so late-night work sessions don't prematurely mark today's tasks as overdue.
-3. **Smart Priority Bucketing:** Separates **Overdue Backlog (`H+X`)**, **Today's Focus**, **Upcoming Radar (`H-1..H-N`)**, and **Fast-Track / Urgent** items (detecting tight turnaround between submission date and due date).
-4. **Multi-Channel Nudges:**
+2. **Two-Way Quick Actions & Interactive Bots:**
+   - Mark tasks **✓ Done** or postpone **`+1d` Tomorrow** directly from Daybreak task cards (syncs live to Notion and Demo mode).
+   - Chat directly with your WhatsApp or Telegram bot using `/sudah` (`/done`), `/belum` (`/todo`), `/kerja` (`/working`), `/tertinggal` (`/overdue`), `/prioritas`, `/sync`, or free questions.
+3. **Night-Owl Workday Rollover:** Set when *your* day rolls over (e.g., `06:00` instead of `00:00`) so late-night work sessions don't prematurely mark today's tasks as overdue.
+4. **Smart Priority Bucketing:** Separates **Overdue Backlog (`H+X`)**, **Today's Focus**, **Upcoming Radar (`H-1..H-N`)**, and **Fast-Track / Urgent** items (detecting tight turnaround between submission date and due date).
+5. **Multi-Channel Nudges & Cross-OS Autostart:**
    - **WhatsApp (Local Baileys):** Scan QR directly inside the Web UI.
    - **Telegram Bot:** Paste bot token + 1-click auto-detect Chat ID.
-   - **Native Desktop Notifications:** Works on macOS, Windows, and Linux.
-5. **AI-Agent Friendly Exports:** Generates clean `daily_focus.json` and `daily_focus.txt` in `~/.daybreak/` (or `/api/export/focus.json`) so local AI assistants can read your real schedule without wasting context tokens.
+   - **Native Desktop Notifications + 1-Click Autostart:** Works on macOS (`LaunchAgent`), Windows (`Startup VBS`), and Linux (`systemd --user`).
+6. **AI-Agent & MCP Integration:** Generates clean `daily_focus.json`, `daily_focus.txt`, and `context.md`, plus **1-Click MCP Auto-Install** for **Claude Desktop**, **Cursor**, **Claude Code**, and **Codex CLI**.
 
 ---
 
@@ -60,12 +64,13 @@ Your browser will automatically open **`http://localhost:3456`** with the guided
 | `daybreak --mcp` | Run as a local stdio MCP server for Antigravity, Claude, Codex, or Cursor |
 | `daybreak --send` | Sync and immediately dispatch enabled notifications, then exit |
 | `daybreak --daemon` | Run scheduler + Web API headlessly without opening a browser |
+| `daybreak --autostart <on\|off\|status>` | Enable, disable, or check login autostart (`LaunchAgent` / `Startup VBS` / `systemd`) |
 | `daybreak --port 4000` | Use a custom port |
 
 ### Ask Daybreak & Bring Your Own AI (Antigravity, Claude, Codex, ChatGPT, Ollama)
 - **Built-in Quick Shortcuts:** Click shortcuts directly on the dashboard (*"What have I finished today?"*, *"What is still left?"*, *"What am I working on?"*, *"What tasks are overdue?"*) — works free and offline out of the box.
 - **Connect Inside App:** Open the **AI & MCP** tab to connect **OpenAI / ChatGPT / OpenRouter**, **Anthropic Claude**, **Google Gemini**, or local **Ollama**.
-- **Connect via MCP (`daybreak --mcp`):** Copy ready-made MCP configs in the **AI & MCP** tab to wire Daybreak directly into **Antigravity**, **Claude Desktop**, **Claude Code**, **Codex CLI**, or **Cursor**.
+- **Connect via MCP (`daybreak --mcp`):** Copy ready-made MCP configs or use **1-Click Auto-Install** (with automatic `.daybreak.bak` backups) in the **AI & MCP** tab for **Claude Desktop**, **Cursor**, **Claude Code**, and **Codex CLI** (plus copy-ready JSON for **Antigravity**).
 - **Zero-API Copy Prompt:** Click **Copy for AI Chat** next to any question to copy a grounded snapshot + question ready to paste into ChatGPT/Claude/Antigravity web chats.
 
 ### Environment Variables

@@ -1,5 +1,5 @@
-import { parseFlexibleDate } from '../core/dates.js';
-import type { NormalizedItem, NotionConnectorConfig, NotionMapping } from '../core/types.js';
+import { addDaysToYMD, getWorkdayContext, parseFlexibleDate } from '../core/dates.js';
+import type { LocaleMode, NormalizedItem, NotionConnectorConfig, NotionMapping } from '../core/types.js';
 
 const NOTION_VERSION = '2022-06-28';
 const DEFAULT_DONE_WORDS = ['done', 'selesai', 'completed', 'complete', 'posted', 'closed', 'finished', 'archived', 'true'];
@@ -270,10 +270,16 @@ function guessMapping(properties: NotionPropertySchema[]): NotionMapping {
       /submit|form|masuk|created|order/i.test(p.name)
   )?.name;
 
+  const statusPropType =
+    preferredStatus && ['status', 'select', 'checkbox'].includes(preferredStatus.type)
+      ? (preferredStatus.type as 'status' | 'select' | 'checkbox')
+      : undefined;
+
   return {
     titleProp,
     dateProp: preferredDate?.name ?? '',
     statusProp: preferredStatus?.name,
+    statusPropType,
     doneValues,
     priorityProp,
     notesProp,
@@ -461,6 +467,8 @@ export async function fetchNotionItems(
 
       items.push({
         id: `${connector.id}:${page.id}`,
+        externalId: page.id,
+        actionable: true,
         sourceId: connector.id,
         sourceName: connector.name,
         sourceType: 'notion',
@@ -483,4 +491,186 @@ export async function fetchNotionItems(
   }
 
   return items;
+}
+
+async function resolveStatusPropType(
+  connector: NotionConnectorConfig,
+  token: string
+): Promise<'status' | 'select' | 'checkbox'> {
+  if (connector.mapping.statusPropType) {
+    return connector.mapping.statusPropType;
+  }
+  if (!connector.mapping.statusProp) {
+    return 'select';
+  }
+  const dbMeta = await notionFetch<RawNotionDatabase>(`/databases/${connector.databaseId}`, token);
+  const propMeta = dbMeta.properties?.[connector.mapping.statusProp];
+  const pType = typeof propMeta?.type === 'string' ? propMeta.type : 'select';
+  if (pType === 'status' || pType === 'checkbox' || pType === 'select') {
+    return pType;
+  }
+  return 'select';
+}
+
+export async function markNotionPageDone(
+  connector: NotionConnectorConfig,
+  globalToken: string,
+  pageId: string
+): Promise<void> {
+  const token = (connector.token || globalToken || '').trim();
+  if (!token) throw new Error('Notion Token belum diisi.');
+  if (!connector.mapping.statusProp) {
+    throw new Error(`Konektor "${connector.name}" belum memetakan kolom Status.`);
+  }
+
+  const propType = await resolveStatusPropType(connector, token);
+  const doneValue = connector.mapping.doneValues[0] || 'Done';
+  const propPayload =
+    propType === 'checkbox'
+      ? { checkbox: true }
+      : propType === 'status'
+      ? { status: { name: doneValue } }
+      : { select: { name: doneValue } };
+
+  await notionFetch(`/pages/${pageId}`, token, {
+    method: 'PATCH',
+    body: {
+      properties: {
+        [connector.mapping.statusProp]: propPayload
+      }
+    }
+  });
+}
+
+export async function rescheduleNotionPage(
+  connector: NotionConnectorConfig,
+  globalToken: string,
+  pageId: string,
+  newYmd: string
+): Promise<void> {
+  const token = (connector.token || globalToken || '').trim();
+  if (!token) throw new Error('Notion Token belum diisi.');
+  if (!connector.mapping.dateProp) {
+    throw new Error(`Konektor "${connector.name}" belum memetakan kolom Tanggal.`);
+  }
+
+  await notionFetch(`/pages/${pageId}`, token, {
+    method: 'PATCH',
+    body: {
+      properties: {
+        [connector.mapping.dateProp]: {
+          date: { start: newYmd }
+        }
+      }
+    }
+  });
+}
+
+export async function createNotionStarterDatabase(
+  token: string,
+  parentPageUrlOrId: string,
+  locale: LocaleMode = 'id',
+  timezone = 'UTC'
+): Promise<{
+  databaseId: string;
+  url: string;
+  title: string;
+  mapping: NotionMapping;
+}> {
+  if (!token.trim()) {
+    throw new Error('Notion Integration Token wajib diisi.');
+  }
+  const pageId = extractNotionId(parentPageUrlOrId);
+  if (!pageId) {
+    throw new Error('Link halaman Notion induk tidak valid.');
+  }
+
+  const isId = locale === 'id';
+  const dbTitle = isId ? 'Daybreak — Command Center' : 'Daybreak — Task Command Center';
+  const titleProp = isId ? 'Tugas' : 'Task';
+  const dateProp = isId ? 'Jadwal' : 'Due Date';
+  const statusProp = 'Status';
+  const prioProp = isId ? 'Prioritas' : 'Priority';
+  const notesProp = isId ? 'Catatan' : 'Notes';
+
+  const statusTodo = isId ? 'Belum Selesai' : 'Todo';
+  const statusDoing = isId ? 'Sedang Dikerjakan' : 'In Progress';
+  const statusDone = isId ? 'Selesai' : 'Done';
+
+  const createdDb = await notionFetch<{ id: string; url?: string }>('/databases', token, {
+    method: 'POST',
+    body: {
+      parent: { type: 'page_id', page_id: pageId },
+      title: [{ type: 'text', text: { content: dbTitle } }],
+      properties: {
+        [titleProp]: { title: {} },
+        [dateProp]: { date: {} },
+        [statusProp]: {
+          select: {
+            options: [
+              { name: statusTodo, color: 'gray' },
+              { name: statusDoing, color: 'blue' },
+              { name: statusDone, color: 'green' }
+            ]
+          }
+        },
+        [prioProp]: {
+          select: {
+            options: [
+              { name: isId ? 'Tinggi' : 'High', color: 'red' },
+              { name: isId ? 'Sedang' : 'Medium', color: 'yellow' },
+              { name: isId ? 'Rendah' : 'Low', color: 'default' }
+            ]
+          }
+        },
+        [notesProp]: { rich_text: {} }
+      }
+    }
+  });
+
+  const ctx = getWorkdayContext(new Date(), timezone, 6);
+  const sampleItems = [
+    {
+      title: isId ? 'Coba klik ✓ Selesai di Daybreak' : 'Try clicking ✓ Done inside Daybreak',
+      date: ctx.workdayDate,
+      status: statusDoing,
+      notes: isId ? 'Database ini dibuat otomatis oleh Daybreak.' : 'Auto-created starter task by Daybreak.'
+    },
+    {
+      title: isId ? 'Jadwal contoh H-2 (Mendatang)' : 'Sample upcoming task (+2d)',
+      date: addDaysToYMD(ctx.calendarDate, 2),
+      status: statusTodo,
+      notes: ''
+    }
+  ];
+
+  for (const s of sampleItems) {
+    await notionFetch('/pages', token, {
+      method: 'POST',
+      body: {
+        parent: { database_id: createdDb.id },
+        properties: {
+          [titleProp]: { title: [{ text: { content: s.title } }] },
+          [dateProp]: { date: { start: s.date } },
+          [statusProp]: { select: { name: s.status } },
+          ...(s.notes ? { [notesProp]: { rich_text: [{ text: { content: s.notes } }] } } : {})
+        }
+      }
+    }).catch(() => {});
+  }
+
+  return {
+    databaseId: createdDb.id,
+    url: createdDb.url ?? `https://www.notion.so/${createdDb.id.replace(/-/g, '')}`,
+    title: dbTitle,
+    mapping: {
+      titleProp,
+      dateProp,
+      statusProp,
+      statusPropType: 'select',
+      doneValues: [statusDone],
+      priorityProp: prioProp,
+      notesProp
+    }
+  };
 }

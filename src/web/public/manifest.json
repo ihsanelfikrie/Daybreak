@@ -1,0 +1,17 @@
+{
+  "name": "Daybreak",
+  "short_name": "Daybreak",
+  "description": "Local-first personal assistant, backlog radar & link-based reminder hub.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#f59e0b",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
