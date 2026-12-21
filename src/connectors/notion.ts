@@ -29,29 +29,42 @@ export function extractNotionId(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  // Try parsing as URL first so we grab the path ID, not ?v=<viewId>
+  // 1. Direct hyphenated UUID anywhere in raw input or query (?p=...)
+  const uuidRegex = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/;
+
+  // 2. Try parsing as URL first so we grab the path ID, not ?v=<viewId>
   if (/^https?:\/\//i.test(trimmed)) {
     try {
       const parsed = new URL(trimmed);
-      const pathClean = parsed.pathname.replace(/-/g, '');
-      const pathMatches = pathClean.match(/[0-9a-fA-F]{32}/g);
-      if (pathMatches && pathMatches.length > 0) {
-        return formatUuid32(pathMatches[pathMatches.length - 1]);
-      }
       const pParam = parsed.searchParams.get('p');
       if (pParam) {
-        const pClean = pParam.replace(/-/g, '');
-        const pMatch = pClean.match(/[0-9a-fA-F]{32}/);
-        if (pMatch) return formatUuid32(pMatch[0]);
+        const pUuid = pParam.match(uuidRegex);
+        if (pUuid) return pUuid[0].toLowerCase();
+        const pRuns = pParam.replace(/-/g, '').match(/[0-9a-fA-F]{32,}/g);
+        if (pRuns && pRuns.length > 0) return formatUuid32(pRuns[pRuns.length - 1].slice(-32));
+      }
+
+      const pathUuid = parsed.pathname.match(uuidRegex);
+      if (pathUuid) return pathUuid[0].toLowerCase();
+
+      // Match 32-hex ID at the end of a Notion slug (handles slugs ending in hex characters)
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      for (let i = segments.length - 1; i >= 0; i -= 1) {
+        const hexRuns = segments[i].replace(/-/g, '').match(/[0-9a-fA-F]{32,}/g);
+        if (hexRuns && hexRuns.length > 0) {
+          return formatUuid32(hexRuns[hexRuns.length - 1].slice(-32));
+        }
       }
     } catch {
-      // Fallback to regex below
+      // Fallback to raw extraction below
     }
   }
 
-  const rawClean = trimmed.replace(/-/g, '');
-  const match = rawClean.match(/[0-9a-fA-F]{32}/);
-  return match ? formatUuid32(match[0]) : null;
+  const rawUuid = trimmed.match(uuidRegex);
+  if (rawUuid) return rawUuid[0].toLowerCase();
+
+  const rawRuns = trimmed.replace(/-/g, '').match(/[0-9a-fA-F]{32,}/g);
+  return rawRuns && rawRuns.length > 0 ? formatUuid32(rawRuns[rawRuns.length - 1].slice(-32)) : null;
 }
 
 function notionHeaders(token: string): Record<string, string> {
@@ -169,6 +182,30 @@ export function extractNotionPropValue(prop: unknown): string {
       if (typeof f.boolean === 'boolean') return String(f.boolean);
       if (f.date && typeof f.date === 'object') {
         return String((f.date as Record<string, unknown>).start ?? '');
+      }
+      return '';
+    }
+    case 'people': {
+      const arr = Array.isArray(p.people) ? p.people : [];
+      return arr
+        .map((item) => (item && typeof item === 'object' ? String((item as Record<string, unknown>).name ?? '') : ''))
+        .filter(Boolean)
+        .join(', ');
+    }
+    case 'unique_id': {
+      const u = p.unique_id as Record<string, unknown> | null;
+      if (!u || typeof u.number !== 'number') return '';
+      return u.prefix ? `${String(u.prefix)}-${u.number}` : String(u.number);
+    }
+    case 'rollup': {
+      const r = p.rollup as Record<string, unknown> | null;
+      if (!r) return '';
+      if (r.type === 'number' && typeof r.number === 'number') return String(r.number);
+      if (r.type === 'date' && r.date && typeof r.date === 'object') {
+        return String((r.date as Record<string, unknown>).start ?? '');
+      }
+      if (r.type === 'array' && Array.isArray(r.array)) {
+        return r.array.map((el) => extractNotionPropValue(el)).filter(Boolean).join(', ');
       }
       return '';
     }
@@ -360,10 +397,13 @@ export async function fetchNotionItems(
   const items: NormalizedItem[] = [];
   let cursor: string | undefined;
   let pagesFetched = 0;
-  const maxPages = 5;
+  const maxPages = 10;
 
   while (pagesFetched < maxPages) {
-    const payload: Record<string, unknown> = { page_size: 100 };
+    const payload: Record<string, unknown> = {
+      page_size: 100,
+      sorts: [{ timestamp: 'last_edited_time', direction: 'descending' }]
+    };
     if (cursor) {
       payload.start_cursor = cursor;
     }

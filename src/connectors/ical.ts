@@ -1,5 +1,5 @@
-import { formatPrettyDate, formatYMD, getWorkdayContext, getZonedParts } from '../core/dates.js';
-import type { IcalConnectorConfig, NormalizedItem } from '../core/types.js';
+import { addDaysToYMD, formatPrettyDate, formatYMD, getWorkdayContext, getZonedParts } from '../core/dates.js';
+import type { IcalConnectorConfig, LocaleMode, NormalizedItem } from '../core/types.js';
 
 export interface IcalInspectResult {
   normalizedUrl: string;
@@ -46,16 +46,96 @@ function parseIcalDate(rawVal: string, timezone: string): string | null {
   return null;
 }
 
+const ICAL_WEEKDAYS: Record<string, number> = {
+  SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6
+};
+
+function expandSimpleRrule(
+  startYmd: string,
+  rruleRaw: string,
+  exdates: Set<string>,
+  horizonEndYmd: string
+): string[] {
+  const parts: Record<string, string> = {};
+  for (const seg of rruleRaw.split(';')) {
+    const [k, v] = seg.split('=');
+    if (k && v) parts[k.trim().toUpperCase()] = v.trim().toUpperCase();
+  }
+
+  const freq = parts.FREQ;
+  if (freq !== 'DAILY' && freq !== 'WEEKLY') {
+    return [startYmd];
+  }
+
+  const interval = Math.max(1, Number(parts.INTERVAL || '1') || 1);
+  const maxCount = parts.COUNT ? Math.min(500, Math.max(1, Number(parts.COUNT) || 1)) : 500;
+  let untilYmd = horizonEndYmd;
+  if (parts.UNTIL) {
+    const uMatch = parts.UNTIL.match(/^(\d{4})(\d{2})(\d{2})/);
+    if (uMatch) {
+      const parsedUntil = `${uMatch[1]}-${uMatch[2]}-${uMatch[3]}`;
+      if (parsedUntil < untilYmd) untilYmd = parsedUntil;
+    }
+  }
+
+  const dates: string[] = [];
+  let emitted = 0;
+
+  if (freq === 'DAILY') {
+    for (let cursor = startYmd; cursor <= untilYmd && emitted < maxCount; cursor = addDaysToYMD(cursor, interval)) {
+      emitted += 1;
+      if (!exdates.has(cursor)) dates.push(cursor);
+    }
+    return dates;
+  }
+
+  // WEEKLY expansion
+  const byDays = parts.BYDAY
+    ? parts.BYDAY.split(',').map((d) => ICAL_WEEKDAYS[d.slice(-2)]).filter((d) => d !== undefined)
+    : [];
+
+  if (byDays.length === 0) {
+    for (let cursor = startYmd; cursor <= untilYmd && emitted < maxCount; cursor = addDaysToYMD(cursor, 7 * interval)) {
+      emitted += 1;
+      if (!exdates.has(cursor)) dates.push(cursor);
+    }
+    return dates;
+  }
+
+  const [sy, sm, sd] = startYmd.split('-').map(Number);
+  const startDay = new Date(Date.UTC(sy, sm - 1, sd)).getUTCDay();
+  const weekBase = addDaysToYMD(startYmd, -startDay);
+
+  for (let w = 0; w < 260 && emitted < maxCount; w += interval) {
+    const base = addDaysToYMD(weekBase, w * 7);
+    if (base > untilYmd) break;
+    const sortedDays = [...byDays].sort((a, b) => a - b);
+    for (const wd of sortedDays) {
+      const candidate = addDaysToYMD(base, wd);
+      if (candidate < startYmd) continue;
+      if (candidate > untilYmd || emitted >= maxCount) break;
+      emitted += 1;
+      if (!exdates.has(candidate)) dates.push(candidate);
+    }
+  }
+
+  return dates;
+}
+
 export function parseIcalText(
   text: string,
-  timezone: string
+  timezone: string,
+  horizonDays = 35
 ): { calendarName: string; events: Array<{ uid: string; title: string; date: string; status: string; notes?: string; url?: string }> } {
   const unfolded = text.replace(/\r?\n[ \t]/g, '');
   const lines = unfolded.split(/\r?\n/);
+  const todayCtx = getWorkdayContext(new Date(), timezone, 0);
+  const horizonEnd = addDaysToYMD(todayCtx.calendarDate, horizonDays);
 
   let calendarName = 'iCal Feed';
   const events: Array<{ uid: string; title: string; date: string; status: string; notes?: string; url?: string }> = [];
   let current: Record<string, string> | null = null;
+  let exdates: Set<string> = new Set();
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -68,20 +148,29 @@ export function parseIcalText(
 
     if (trimmed === 'BEGIN:VEVENT') {
       current = {};
+      exdates = new Set();
       continue;
     }
     if (trimmed === 'END:VEVENT') {
       if (current && current.SUMMARY && current.DTSTART) {
-        const date = parseIcalDate(current.DTSTART, timezone);
-        if (date) {
-          events.push({
-            uid: current.UID || `${current.SUMMARY}-${date}`,
-            title: unescapeIcalText(current.SUMMARY),
-            date,
-            status: (current.STATUS || 'CONFIRMED').trim(),
-            notes: current.DESCRIPTION ? unescapeIcalText(current.DESCRIPTION) : undefined,
-            url: current.URL?.trim() || undefined
-          });
+        const baseDate = parseIcalDate(current.DTSTART, timezone);
+        if (baseDate) {
+          const occurrenceDates = current.RRULE
+            ? expandSimpleRrule(baseDate, current.RRULE, exdates, horizonEnd)
+            : exdates.has(baseDate)
+            ? []
+            : [baseDate];
+
+          for (const date of occurrenceDates) {
+            events.push({
+              uid: `${current.UID || current.SUMMARY}-${date}`,
+              title: unescapeIcalText(current.SUMMARY),
+              date,
+              status: (current.STATUS || 'CONFIRMED').trim(),
+              notes: current.DESCRIPTION ? unescapeIcalText(current.DESCRIPTION) : undefined,
+              url: current.URL?.trim() || undefined
+            });
+          }
         }
       }
       current = null;
@@ -94,7 +183,14 @@ export function parseIcalText(
       const rawKey = trimmed.slice(0, colonIdx);
       const key = rawKey.split(';')[0].toUpperCase();
       const value = trimmed.slice(colonIdx + 1);
-      current[key] = value;
+      if (key === 'EXDATE') {
+        for (const rawEx of value.split(',')) {
+          const ex = parseIcalDate(rawEx, timezone);
+          if (ex) exdates.add(ex);
+        }
+      } else {
+        current[key] = value;
+      }
     }
   }
 
@@ -127,7 +223,11 @@ async function fetchIcalRaw(url: string): Promise<string> {
   }
 }
 
-export async function inspectIcalUrl(url: string, timezone = 'UTC'): Promise<IcalInspectResult> {
+export async function inspectIcalUrl(
+  url: string,
+  timezone = 'UTC',
+  locale: LocaleMode = 'id'
+): Promise<IcalInspectResult> {
   const normalizedUrl = normalizeIcalUrl(url);
   const raw = await fetchIcalRaw(normalizedUrl);
   const { calendarName, events } = parseIcalText(raw, timezone);
@@ -147,7 +247,7 @@ export async function inspectIcalUrl(url: string, timezone = 'UTC'): Promise<Ica
     previewEvents: previewSource.map((e) => ({
       title: e.title,
       date: e.date,
-      prettyDate: formatPrettyDate(e.date, 'id', true)
+      prettyDate: formatPrettyDate(e.date, locale, true)
     }))
   };
 }

@@ -56,6 +56,8 @@ export class WhatsAppService extends EventEmitter {
   private userId?: string;
   private lastError?: string;
   private connectingPromise: Promise<void> | null = null;
+  private reconnectTimer: NodeJS.Timeout | null = null;
+  private retryAttempt = 0;
   private manualStop = false;
 
   hasSavedSession(): boolean {
@@ -87,6 +89,10 @@ export class WhatsAppService extends EventEmitter {
     }
 
     this.manualStop = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     this.lastError = undefined;
     this.state = 'connecting';
     this.emitUpdate();
@@ -129,6 +135,7 @@ export class WhatsAppService extends EventEmitter {
 
           if (connection === 'open') {
             this.qrDataUrl = null;
+            this.retryAttempt = 0;
             this.state = 'connected';
             this.userId = sock.user?.id;
             this.userName = sock.user?.name;
@@ -150,6 +157,7 @@ export class WhatsAppService extends EventEmitter {
             }
 
             if (isLoggedOut) {
+              this.retryAttempt = 0;
               this.state = 'logged_out';
               this.qrDataUrl = null;
               this.userId = undefined;
@@ -157,14 +165,20 @@ export class WhatsAppService extends EventEmitter {
               this.lastError = 'Sesi WhatsApp logout. Silakan scan ulang QR code.';
               this.emitUpdate();
             } else {
+              const delayMs = Math.min(60_000, 3_000 * 2 ** Math.min(this.retryAttempt, 4));
+              this.retryAttempt += 1;
               this.state = 'connecting';
-              this.lastError = errObj?.message || `Koneksi terputus (code ${statusCode ?? 'unknown'}), menyambung ulang...`;
+              this.lastError =
+                errObj?.message ||
+                `Koneksi terputus (code ${statusCode ?? 'unknown'}), mencoba lagi dalam ${Math.round(delayMs / 1000)}s...`;
               this.emitUpdate();
-              setTimeout(() => {
+              if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+              this.reconnectTimer = setTimeout(() => {
+                this.reconnectTimer = null;
                 if (!this.manualStop && this.state !== 'connected') {
                   void this.connect();
                 }
-              }, 3000);
+              }, delayMs);
             }
           }
         });
@@ -223,6 +237,11 @@ export class WhatsAppService extends EventEmitter {
 
   async disconnect(clearSession = false): Promise<void> {
     this.manualStop = true;
+    this.retryAttempt = 0;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.sock) {
       try {
         if (clearSession) {

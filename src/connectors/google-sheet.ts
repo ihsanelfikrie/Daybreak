@@ -12,8 +12,19 @@ export interface SheetInspectResult {
 
 const DEFAULT_DONE_WORDS = ['done', 'selesai', 'completed', 'complete', 'paid', 'lunas', 'ya', 'yes', 'true', 'ok'];
 
-export function parseGoogleSheetUrl(rawUrl: string): { spreadsheetId: string; gid?: string } | null {
+export function parseGoogleSheetUrl(
+  rawUrl: string
+): { spreadsheetId: string; gid?: string; isPublished?: boolean } | null {
   const trimmed = rawUrl.trim();
+  const pubMatch = trimmed.match(/\/spreadsheets\/d\/e\/([a-zA-Z0-9-_]+)/);
+  if (pubMatch) {
+    const gidMatch = trimmed.match(/[?#&]gid=([0-9]+)/);
+    return {
+      spreadsheetId: pubMatch[1],
+      gid: gidMatch ? gidMatch[1] : undefined,
+      isPublished: true
+    };
+  }
   const idMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
   if (!idMatch) {
     return null;
@@ -22,12 +33,18 @@ export function parseGoogleSheetUrl(rawUrl: string): { spreadsheetId: string; gi
   const gidMatch = trimmed.match(/[?#&]gid=([0-9]+)/);
   return {
     spreadsheetId,
-    gid: gidMatch ? gidMatch[1] : undefined
+    gid: gidMatch ? gidMatch[1] : undefined,
+    isPublished: false
   };
 }
 
-export function buildSheetCsvUrls(spreadsheetId: string, gid?: string): string[] {
+export function buildSheetCsvUrls(spreadsheetId: string, gid?: string, isPublished = false): string[] {
   const gidSuffix = gid ? `&gid=${gid}` : '';
+  if (isPublished || spreadsheetId.startsWith('2PACX-')) {
+    return [
+      `https://docs.google.com/spreadsheets/d/e/${spreadsheetId}/pub?output=csv${gidSuffix}`
+    ];
+  }
   return [
     `https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=csv${gidSuffix}`,
     `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:csv${gidSuffix}`
@@ -86,8 +103,12 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim().length > 0));
 }
 
-async function fetchCsvRows(spreadsheetId: string, gid?: string): Promise<string[][]> {
-  const urls = buildSheetCsvUrls(spreadsheetId, gid);
+async function fetchCsvRows(
+  spreadsheetId: string,
+  gid?: string,
+  isPublished = false
+): Promise<string[][]> {
+  const urls = buildSheetCsvUrls(spreadsheetId, gid, isPublished);
   let lastErr: Error | null = null;
 
   for (const url of urls) {
@@ -103,7 +124,14 @@ async function fetchCsvRows(spreadsheetId: string, gid?: string): Promise<string
         lastErr = new Error(`Google Sheet HTTP ${res.status}`);
         continue;
       }
+      const lenHeader = Number(res.headers.get('content-length') || '0');
+      if (lenHeader > 10_000_000) {
+        throw new Error('Ukuran Google Sheet terlalu besar (> 10 MB).');
+      }
       const body = await res.text();
+      if (body.length > 10_000_000) {
+        throw new Error('Ukuran Google Sheet terlalu besar (> 10 MB).');
+      }
       if (body.trim().startsWith('<!DOCTYPE html') || body.includes('accounts.google.com')) {
         throw new Error(
           'Google Sheet bersifat privat. Ubah akses Share menjadi "Anyone with the link (Viewer)" terlebih dahulu.'
@@ -166,7 +194,7 @@ export async function inspectGoogleSheet(
     throw new Error('Link Google Sheet tidak valid. Contoh format: https://docs.google.com/spreadsheets/d/.../edit');
   }
 
-  const rows = await fetchCsvRows(parsed.spreadsheetId, parsed.gid);
+  const rows = await fetchCsvRows(parsed.spreadsheetId, parsed.gid, Boolean(parsed.isPublished));
   const headerRow = rows[0] ?? [];
   const headers = headerRow.map((name, index) => ({
     index,
@@ -209,7 +237,8 @@ export async function fetchGoogleSheetItems(
   connector: GoogleSheetConnectorConfig,
   timezone: string
 ): Promise<NormalizedItem[]> {
-  const rows = await fetchCsvRows(connector.spreadsheetId, connector.gid);
+  const isPublished = (connector.url || '').includes('/spreadsheets/d/e/');
+  const rows = await fetchCsvRows(connector.spreadsheetId, connector.gid, isPublished);
   if (rows.length <= 1) return [];
 
   const doneSet = new Set(

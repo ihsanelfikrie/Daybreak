@@ -107,13 +107,13 @@ test('extractNotionId picks database ID and ignores ?v= view ID', () => {
 });
 
 test('parseGoogleSheetUrl and parseCsv handle gid and quoted fields', () => {
-  const parsed = parseGoogleSheetUrl('https://docs.google.com/spreadsheets/d/19upoMjPGbE1hsZS_AnFO/edit#gid=1711866114');
-  assert.deepEqual(parsed, { spreadsheetId: '19upoMjPGbE1hsZS_AnFO', gid: '1711866114' });
+  const parsed = parseGoogleSheetUrl('https://docs.google.com/spreadsheets/d/demoSheetId12345/edit#gid=998877');
+  assert.deepEqual(parsed, { spreadsheetId: 'demoSheetId12345', gid: '998877', isPublished: false });
 
-  const csv = '\uFEFFName,Date,Notes\r\n"Aina, S.Kom",25/12/2026,"Line 1\nLine ""2"""\r\n';
+  const csv = '\uFEFFName,Date,Notes\r\n"Jane, Doe",25/12/2026,"Line 1\nLine ""2"""\r\n';
   const rows = parseCsv(csv);
   assert.equal(rows.length, 2);
-  assert.equal(rows[1][0], 'Aina, S.Kom');
+  assert.equal(rows[1][0], 'Jane, Doe');
   assert.equal(rows[1][2], 'Line 1\nLine "2"');
 });
 

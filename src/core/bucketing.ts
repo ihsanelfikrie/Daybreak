@@ -8,6 +8,8 @@ import type {
   SourceStatus
 } from './types.js';
 
+const MAX_DIGEST_ITEMS_PER_SECTION = 25;
+
 export function buildSummaryText(
   audit: Omit<AuditResult, 'summaryText'>,
   locale: LocaleMode
@@ -34,7 +36,7 @@ export function buildSummaryText(
   if (audit.overdue.length === 0) {
     lines.push(isId ? '• Bersih! Tidak ada utang tugas.' : '• Clean! No overdue tasks.');
   } else {
-    for (const item of audit.overdue) {
+    for (const item of audit.overdue.slice(0, MAX_DIGEST_ITEMS_PER_SECTION)) {
       const urgentTag = item.isUrgent ? ' [URGENT]' : '';
       lines.push(
         `• [${item.badge} | ${item.prettyDate}]${urgentTag} ${item.title} (${item.sourceName})`
@@ -42,6 +44,10 @@ export function buildSummaryText(
       if (item.notes) {
         lines.push(`  ↳ ${item.notes.slice(0, 100)}`);
       }
+    }
+    if (audit.overdue.length > MAX_DIGEST_ITEMS_PER_SECTION) {
+      const extra = audit.overdue.length - MAX_DIGEST_ITEMS_PER_SECTION;
+      lines.push(isId ? `  … dan ${extra} tugas tertinggal lainnya.` : `  … and ${extra} more overdue tasks.`);
     }
   }
 
@@ -58,7 +64,7 @@ export function buildSummaryText(
         : '• Nothing scheduled specifically for today.'
     );
   } else {
-    for (const item of audit.today) {
+    for (const item of audit.today.slice(0, MAX_DIGEST_ITEMS_PER_SECTION)) {
       const urgentTag = item.isUrgent ? ' [URGENT]' : '';
       lines.push(
         `• [${item.badge}]${urgentTag} ${item.title} [${item.status || '-'}] (${item.sourceName})`
@@ -66,6 +72,10 @@ export function buildSummaryText(
       if (item.notes) {
         lines.push(`  ↳ ${item.notes.slice(0, 100)}`);
       }
+    }
+    if (audit.today.length > MAX_DIGEST_ITEMS_PER_SECTION) {
+      const extra = audit.today.length - MAX_DIGEST_ITEMS_PER_SECTION;
+      lines.push(isId ? `  … dan ${extra} tugas hari ini lainnya.` : `  … and ${extra} more tasks today.`);
     }
   }
 
@@ -76,11 +86,15 @@ export function buildSummaryText(
         ? `*RADAR MENDATANG (${audit.upcomingRadar.length}):*`
         : `*UPCOMING RADAR (${audit.upcomingRadar.length}):*`
     );
-    for (const item of audit.upcomingRadar) {
+    for (const item of audit.upcomingRadar.slice(0, MAX_DIGEST_ITEMS_PER_SECTION)) {
       const urgentNote = item.urgentReason ? ` — ${item.urgentReason}` : '';
       lines.push(
         `• [${item.badge} | ${item.prettyDate}] ${item.title} (${item.sourceName})${urgentNote}`
       );
+    }
+    if (audit.upcomingRadar.length > MAX_DIGEST_ITEMS_PER_SECTION) {
+      const extra = audit.upcomingRadar.length - MAX_DIGEST_ITEMS_PER_SECTION;
+      lines.push(isId ? `  … dan ${extra} agenda mendatang lainnya.` : `  … and ${extra} more upcoming items.`);
     }
   }
 

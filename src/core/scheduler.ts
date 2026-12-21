@@ -44,6 +44,14 @@ export class DaybreakScheduler extends EventEmitter {
         if (options.slotKey && anySuccess) {
           const state = loadState();
           state.lastSentBySlot[options.slotKey] = new Date().toISOString();
+          // Keep state.json compact by pruning slot records older than 30 days
+          const cutoffMs = Date.now() - 30 * 86_400_000;
+          for (const [k, iso] of Object.entries(state.lastSentBySlot)) {
+            const ts = Date.parse(iso);
+            if (!Number.isNaN(ts) && ts < cutoffMs) {
+              delete state.lastSentBySlot[k];
+            }
+          }
           state.lastAuditAt = audit.generatedAt;
           saveState(state);
         }
@@ -82,6 +90,13 @@ export class DaybreakScheduler extends EventEmitter {
     if (this.isSyncing) return;
     const config = loadConfig();
     if (config.connectors.filter((c) => c.enabled).length === 0) {
+      return;
+    }
+    const anyNotifierEnabled =
+      config.notifiers.whatsapp.enabled ||
+      config.notifiers.telegram.enabled ||
+      config.notifiers.desktop.enabled;
+    if (!anyNotifierEnabled) {
       return;
     }
 

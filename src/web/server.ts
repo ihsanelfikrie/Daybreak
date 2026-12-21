@@ -73,12 +73,23 @@ function serveStatic(res: ServerResponse, publicDir: string, reqPath: string): b
   return true;
 }
 
+function isAllowedLocalOrigin(originHeader: string | undefined): boolean {
+  if (!originHeader) return true;
+  try {
+    const parsed = new URL(originHeader);
+    return parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]' || parsed.hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
 export function startWebServer(options: { port?: number; host?: string } = {}): Promise<{
   server: http.Server;
   url: string;
   port: number;
 }> {
-  const port = options.port ?? Number(process.env.DAYBREAK_PORT || 3456);
+  const explicitPort = options.port !== undefined || Boolean(process.env.DAYBREAK_PORT);
+  const startPort = options.port ?? Number(process.env.DAYBREAK_PORT || 3456);
   const host = options.host ?? process.env.DAYBREAK_HOST ?? '127.0.0.1';
   const publicDir = resolvePublicDir();
   const sseClients = new Set<ServerResponse>();
@@ -94,9 +105,13 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
     }
   };
 
-  whatsappService.on('update', (snap) => broadcastSse('whatsapp', snap));
-  scheduler.on('audit', (payload) => broadcastSse('audit', payload));
-  scheduler.on('log', (msg) => broadcastSse('log', { message: msg, ts: new Date().toISOString() }));
+  const onWaUpdate = (snap: unknown) => broadcastSse('whatsapp', snap);
+  const onAudit = (payload: unknown) => broadcastSse('audit', payload);
+  const onLog = (msg: string) => broadcastSse('log', { message: msg, ts: new Date().toISOString() });
+
+  whatsappService.on('update', onWaUpdate);
+  scheduler.on('audit', onAudit);
+  scheduler.on('log', onLog);
 
   const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host || 'localhost'}`);
@@ -104,6 +119,10 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
     const method = req.method ?? 'GET';
 
     try {
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isAllowedLocalOrigin(req.headers.origin)) {
+        sendError(res, 403, 'Blocked cross-origin request.');
+        return;
+      }
       // SSE Live Events
       if (method === 'GET' && pathname === '/api/events') {
         res.writeHead(200, {
@@ -201,7 +220,7 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         }
         if (type === 'ical') {
           const url = String(body.url || '').trim();
-          const result = await inspectIcalUrl(url, config.timezone);
+          const result = await inspectIcalUrl(url, config.timezone, config.language);
           sendJson(res, 200, { ok: true, result });
           return;
         }
@@ -371,17 +390,49 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
     }
   });
 
+  server.on('close', () => {
+    whatsappService.off('update', onWaUpdate);
+    scheduler.off('audit', onAudit);
+    scheduler.off('log', onLog);
+    for (const client of sseClients) {
+      try {
+        client.end();
+      } catch {
+        // ignore
+      }
+    }
+    sseClients.clear();
+  });
+
   return new Promise((resolve, reject) => {
-    server.on('error', reject);
-    server.listen(port, host, () => {
-      const addr = server.address();
-      const actualPort = typeof addr === 'object' && addr ? addr.port : port;
-      const displayHost = host === '0.0.0.0' ? 'localhost' : host;
-      resolve({
-        server,
-        port: actualPort,
-        url: `http://${displayHost}:${actualPort}`
+    let candidatePort = startPort;
+    const maxAttempts = explicitPort || startPort === 0 ? 1 : 6;
+    let attempt = 0;
+
+    const tryListen = () => {
+      attempt += 1;
+      const onError = (err: NodeJS.ErrnoException) => {
+        if (err.code === 'EADDRINUSE' && attempt < maxAttempts) {
+          candidatePort += 1;
+          tryListen();
+        } else {
+          reject(err);
+        }
+      };
+      server.once('error', onError);
+      server.listen(candidatePort, host, () => {
+        server.off('error', onError);
+        const addr = server.address();
+        const actualPort = typeof addr === 'object' && addr ? addr.port : candidatePort;
+        const displayHost = host === '0.0.0.0' ? 'localhost' : host;
+        resolve({
+          server,
+          port: actualPort,
+          url: `http://${displayHost}:${actualPort}`
+        });
       });
-    });
+    };
+
+    tryListen();
   });
 }

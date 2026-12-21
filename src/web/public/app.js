@@ -323,10 +323,11 @@ function renderDashboard() {
 function renderSavedConnectors() {
   const list = $('savedConnectorsList');
   const conns = appState.config?.connectors || [];
+  const isId = appState.config?.language !== 'en';
   $('connectorCountBadge').textContent = String(conns.length);
 
   if (conns.length === 0) {
-    list.innerHTML = `<div class="empty-state">Belum ada link yang dihubungkan.</div>`;
+    list.innerHTML = `<div class="empty-state">${isId ? 'Belum ada link yang dihubungkan.' : 'No source links connected yet.'}</div>`;
     return;
   }
 
@@ -343,9 +344,9 @@ function renderSavedConnectors() {
         </div>
         <div class="btn-group">
           <button class="btn btn-secondary btn-xs" onclick="toggleConnector('${escapeHtml(c.id)}', ${!c.enabled})">
-            ${c.enabled ? 'Aktif' : 'Nonaktif'}
+            ${c.enabled ? (isId ? 'Aktif' : 'Active') : (isId ? 'Nonaktif' : 'Paused')}
           </button>
-          <button class="btn btn-danger btn-xs" onclick="deleteConnector('${escapeHtml(c.id)}')">Hapus</button>
+          <button class="btn btn-danger btn-xs" onclick="deleteConnector('${escapeHtml(c.id)}')">${isId ? 'Hapus' : 'Remove'}</button>
         </div>
       </div>
     `
@@ -356,6 +357,7 @@ function renderSavedConnectors() {
 function renderWhatsAppState(snap) {
   if (!snap) return;
   appState.whatsapp = snap;
+  const isId = appState.config?.language !== 'en';
   const badge = $('waStatusBadge');
   badge.textContent = snap.state;
   badge.className = 'badge ' + (snap.state === 'connected' ? 'badge-success' : snap.state === 'qr_ready' ? 'badge-amber' : 'badge-neutral');
@@ -364,18 +366,18 @@ function renderWhatsAppState(snap) {
   if (snap.state === 'qr_ready' && snap.qrDataUrl) {
     qrBox.innerHTML = `
       <img src="${snap.qrDataUrl}" alt="WhatsApp QR Code" />
-      <p class="helper-text" style="margin-top:8px;">Scan QR ini di WhatsApp &rarr; Perangkat Tertaut</p>
+      <p class="helper-text" style="margin-top:8px;">${isId ? 'Scan QR ini di WhatsApp &rarr; Perangkat Tertaut' : 'Scan this QR in WhatsApp &rarr; Linked Devices'}</p>
     `;
   } else if (snap.state === 'connected') {
     qrBox.innerHTML = `
       <div class="badge badge-success" style="font-size:13px;padding:6px 12px;">
-        Terhubung: ${escapeHtml(snap.userName || snap.userId || 'WhatsApp')}
+        ${isId ? 'Terhubung' : 'Connected'}: ${escapeHtml(snap.userName || snap.userId || 'WhatsApp')}
       </div>
     `;
   } else if (snap.state === 'connecting') {
-    qrBox.innerHTML = `<p class="helper-text">Menyambungkan ke WhatsApp...</p>`;
+    qrBox.innerHTML = `<p class="helper-text">${isId ? 'Menyambungkan ke WhatsApp...' : 'Connecting to WhatsApp...'}</p>`;
   } else {
-    qrBox.innerHTML = `<p class="helper-text">${escapeHtml(snap.lastError || 'Belum terhubung. Klik "Hubungkan / Scan QR".')}</p>`;
+    qrBox.innerHTML = `<p class="helper-text">${escapeHtml(snap.lastError || (isId ? 'Belum terhubung. Klik "Hubungkan / Scan QR".' : 'Not connected yet. Click "Connect / Show QR".'))}</p>`;
   }
 }
 
@@ -615,6 +617,8 @@ $('langToggleBtn').addEventListener('click', async () => {
     appState.config = res.config;
     applyLanguage(next);
     renderDashboard();
+    renderSavedConnectors();
+    renderWhatsAppState(appState.whatsapp);
   } catch (err) {
     showToast(err.message, 'error');
   }
