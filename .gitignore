@@ -1,0 +1,20 @@
+# Dependencies & build
+node_modules/
+dist/
+
+# Logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db
+
+# Local secrets & user runtime data
+.env
+.env.*
+data/
+wa_auth/
+auth_info/
+config.json
+state.json
+daily_focus.json
+daily_focus.txt
+*.local.json

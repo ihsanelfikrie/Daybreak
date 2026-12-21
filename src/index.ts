@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { getDataDir, loadConfig } from './core/config.js';
+import { scheduler } from './core/scheduler.js';
+import { whatsappService } from './notifiers/whatsapp.js';
+import { startWebServer } from './web/server.js';
+
+function openBrowser(url: string): void {
+  try {
+    if (process.platform === 'darwin') {
+      spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'win32') {
+      spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+    }
+  } catch {
+    // Ignore if headless environment has no browser
+  }
+}
+
+function printHelp(): void {
+  console.log(`
+Daybreak — Local-first personal assistant & link-based reminder hub
+
+Usage:
+  daybreak                 Start local Web Setup Wizard, Dashboard & Scheduler
+  daybreak --audit         Run one-time sync, save daily_focus.json/.txt, print summary
+  daybreak --send          Run sync and send notifications immediately, then exit
+  daybreak --daemon        Run scheduler headlessly (no browser auto-open)
+  daybreak --port <num>    Custom Web UI port (default: 3456)
+  daybreak --no-open       Start Web UI without auto-opening the browser
+  daybreak --help          Show this help
+
+Environment variables:
+  DAYBREAK_HOME            Custom config/data directory (default: ~/.daybreak)
+  DAYBREAK_PORT            Web UI port (default: 3456)
+  DAYBREAK_HOST            Bind host (default: 127.0.0.1, use 0.0.0.0 in Docker)
+`);
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    printHelp();
+    return;
+  }
+
+  const portIdx = args.indexOf('--port');
+  const customPort = portIdx !== -1 && args[portIdx + 1] ? Number(args[portIdx + 1]) : undefined;
+  const isAudit = args.includes('--audit') || args.includes('--no-wa');
+  const isSend = args.includes('--send');
+  const isDaemon = args.includes('--daemon');
+  const noOpen = args.includes('--no-open') || isDaemon;
+
+  if (isAudit || isSend) {
+    const result = await scheduler.runSync({ notify: isSend });
+    console.log('\n' + '='.repeat(60));
+    console.log(result.audit.summaryText);
+    console.log('='.repeat(60));
+    if (isSend && result.deliveries.length > 0) {
+      console.log('\nDelivery results:');
+      for (const d of result.deliveries) {
+        console.log(`- ${d.channel}: ${d.ok ? 'OK' : `FAILED (${d.error})`}`);
+      }
+      await whatsappService.disconnect(false);
+    }
+    return;
+  }
+
+  const config = loadConfig();
+  if (config.notifiers.whatsapp.enabled && whatsappService.hasSavedSession()) {
+    void whatsappService.connect().catch(() => {
+      // Errors are surfaced via WhatsApp snapshot in UI
+    });
+  }
+
+  const { url } = await startWebServer({ port: customPort });
+  scheduler.start();
+
+  console.log(`\n☀️  Daybreak is running at ${url}`);
+  console.log(`📁 Local data directory: ${getDataDir()}`);
+  console.log('   Press Ctrl+C to stop.\n');
+
+  if (!noOpen) {
+    openBrowser(url);
+  }
+
+  const shutdown = async () => {
+    scheduler.stop();
+    await whatsappService.disconnect(false);
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => void shutdown());
+  process.on('SIGTERM', () => void shutdown());
+}
+
+main().catch((err) => {
+  console.error('Fatal error:', err instanceof Error ? err.message : err);
+  process.exit(1);
+});

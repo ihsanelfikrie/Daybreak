@@ -1,0 +1,55 @@
+{
+  "name": "daybreak-pa",
+  "version": "0.1.0",
+  "description": "Local-first, cross-OS personal assistant & reminder hub. Paste Notion, Google Sheet, iCal, or JSON links to get smart backlog audits and WhatsApp/Telegram nudges.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "bin": {
+    "daybreak": "./dist/index.js",
+    "daybreak-pa": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "presets",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc && node scripts/copy-assets.mjs",
+    "start": "node dist/index.js",
+    "dev": "npm run build && node dist/index.js",
+    "audit": "node dist/index.js --audit",
+    "test": "npm run build && node --test dist/tests/*.test.js"
+  },
+  "keywords": [
+    "notion",
+    "google-sheets",
+    "whatsapp",
+    "telegram",
+    "reminder",
+    "productivity",
+    "personal-assistant",
+    "local-first",
+    "cli",
+    "ical"
+  ],
+  "author": "Muhammad Nur Ihsan (@ihsanelfikrie_)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ihsanelfikrie/Daybreak.git"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.2.4",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/qrcode": "^1.5.5",
+    "typescript": "^5.7.3"
+  }
+}

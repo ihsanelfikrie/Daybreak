@@ -1,0 +1,11 @@
+{
+  "name": "Student & Campus Deadlines Preset",
+  "description": "Night-owl rollover at 06:00, H-4 upcoming radar, 3-day urgent alert",
+  "settings": {
+    "workdayRolloverHour": 6,
+    "radarDaysAhead": 4,
+    "urgentThresholdDays": 3,
+    "scheduleTimes": ["07:30", "21:00"],
+    "missedCatchupMinutes": 180
+  }
+}

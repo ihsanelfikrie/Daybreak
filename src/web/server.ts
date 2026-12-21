@@ -1,0 +1,387 @@
+import fs from 'node:fs';
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { inspectGoogleSheet } from '../connectors/google-sheet.js';
+import { inspectIcalUrl } from '../connectors/ical.js';
+import { inspectJsonUrl } from '../connectors/json-link.js';
+import { inspectNotionLink } from '../connectors/notion.js';
+import { getDataDir, loadConfig, loadLastAudit, loadState, saveConfig } from '../core/config.js';
+import { getWorkdayContext } from '../core/dates.js';
+import { scheduler } from '../core/scheduler.js';
+import type { ConnectorConfig, DaybreakConfig } from '../core/types.js';
+import { sendDesktopNotification } from '../notifiers/desktop.js';
+import { detectTelegramChats, sendTelegramMessage, verifyTelegramBot } from '../notifiers/telegram.js';
+import { whatsappService } from '../notifiers/whatsapp.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function resolvePublicDir(): string {
+  const sameDir = path.join(__dirname, 'public');
+  if (fs.existsSync(sameDir)) return sameDir;
+  return path.resolve(__dirname, '../../src/web/public');
+}
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png'
+};
+
+function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {
+  res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data));
+}
+
+function sendError(res: ServerResponse, statusCode: number, err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+  sendJson(res, statusCode, { ok: false, error: message });
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > 2_000_000) {
+      throw new Error('Request body terlalu besar (maks 2 MB).');
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString('utf-8').trim();
+  if (!raw) return {};
+  return JSON.parse(raw) as Record<string, unknown>;
+}
+
+function serveStatic(res: ServerResponse, publicDir: string, reqPath: string): boolean {
+  const safePath = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+  const fullPath = path.resolve(publicDir, safePath);
+  if (!fullPath.startsWith(path.resolve(publicDir))) {
+    return false;
+  }
+  if (!fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
+    return false;
+  }
+  const ext = path.extname(fullPath).toLowerCase();
+  res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream' });
+  fs.createReadStream(fullPath).pipe(res);
+  return true;
+}
+
+export function startWebServer(options: { port?: number; host?: string } = {}): Promise<{
+  server: http.Server;
+  url: string;
+  port: number;
+}> {
+  const port = options.port ?? Number(process.env.DAYBREAK_PORT || 3456);
+  const host = options.host ?? process.env.DAYBREAK_HOST ?? '127.0.0.1';
+  const publicDir = resolvePublicDir();
+  const sseClients = new Set<ServerResponse>();
+
+  const broadcastSse = (event: string, payload: unknown) => {
+    const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(frame);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  };
+
+  whatsappService.on('update', (snap) => broadcastSse('whatsapp', snap));
+  scheduler.on('audit', (payload) => broadcastSse('audit', payload));
+  scheduler.on('log', (msg) => broadcastSse('log', { message: msg, ts: new Date().toISOString() }));
+
+  const server = http.createServer(async (req, res) => {
+    const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host || 'localhost'}`);
+    const pathname = reqUrl.pathname;
+    const method = req.method ?? 'GET';
+
+    try {
+      // SSE Live Events
+      if (method === 'GET' && pathname === '/api/events') {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive'
+        });
+        res.write(`event: whatsapp\ndata: ${JSON.stringify(whatsappService.getSnapshot())}\n\n`);
+        sseClients.add(res);
+        req.on('close', () => sseClients.delete(res));
+        return;
+      }
+
+      // Status & Overview
+      if (method === 'GET' && pathname === '/api/status') {
+        const config = loadConfig();
+        const state = loadState();
+        const audit = loadLastAudit();
+        const workday = getWorkdayContext(new Date(), config.timezone, config.workdayRolloverHour);
+        sendJson(res, 200, {
+          ok: true,
+          config,
+          state,
+          audit,
+          workday,
+          whatsapp: whatsappService.getSnapshot(),
+          dataDir: getDataDir(),
+          platform: process.platform
+        });
+        return;
+      }
+
+      // Update general config
+      if ((method === 'PUT' || method === 'POST') && pathname === '/api/config') {
+        const body = await readJsonBody(req);
+        const current = loadConfig();
+        const updated: DaybreakConfig = {
+          ...current,
+          language: body.language === 'en' ? 'en' : body.language === 'id' ? 'id' : current.language,
+          timezone: typeof body.timezone === 'string' && body.timezone.trim() ? body.timezone.trim() : current.timezone,
+          workdayRolloverHour:
+            body.workdayRolloverHour !== undefined ? Number(body.workdayRolloverHour) : current.workdayRolloverHour,
+          radarDaysAhead:
+            body.radarDaysAhead !== undefined ? Number(body.radarDaysAhead) : current.radarDaysAhead,
+          urgentThresholdDays:
+            body.urgentThresholdDays !== undefined ? Number(body.urgentThresholdDays) : current.urgentThresholdDays,
+          missedCatchupMinutes:
+            body.missedCatchupMinutes !== undefined ? Number(body.missedCatchupMinutes) : current.missedCatchupMinutes,
+          scheduleTimes: Array.isArray(body.scheduleTimes)
+            ? body.scheduleTimes.map(String).map((s) => s.trim()).filter(Boolean)
+            : current.scheduleTimes,
+          notionToken: typeof body.notionToken === 'string' ? body.notionToken.trim() : current.notionToken,
+          notifiers:
+            body.notifiers && typeof body.notifiers === 'object'
+              ? {
+                  whatsapp: {
+                    ...current.notifiers.whatsapp,
+                    ...((body.notifiers as Record<string, unknown>).whatsapp as object)
+                  },
+                  telegram: {
+                    ...current.notifiers.telegram,
+                    ...((body.notifiers as Record<string, unknown>).telegram as object)
+                  },
+                  desktop: {
+                    ...current.notifiers.desktop,
+                    ...((body.notifiers as Record<string, unknown>).desktop as object)
+                  }
+                }
+              : current.notifiers
+        };
+        const saved = saveConfig(updated);
+        sendJson(res, 200, { ok: true, config: saved });
+        return;
+      }
+
+      // Inspect any link before saving connector
+      if (method === 'POST' && pathname === '/api/connectors/inspect') {
+        const body = await readJsonBody(req);
+        const type = String(body.type || '');
+        const config = loadConfig();
+
+        if (type === 'notion') {
+          const token = String(body.token || config.notionToken || '').trim();
+          const url = String(body.url || '').trim();
+          const result = await inspectNotionLink(token, url);
+          sendJson(res, 200, { ok: true, result });
+          return;
+        }
+        if (type === 'google-sheet') {
+          const url = String(body.url || '').trim();
+          const preferDMY = body.preferDMY !== false;
+          const result = await inspectGoogleSheet(url, preferDMY, config.timezone);
+          sendJson(res, 200, { ok: true, result });
+          return;
+        }
+        if (type === 'ical') {
+          const url = String(body.url || '').trim();
+          const result = await inspectIcalUrl(url, config.timezone);
+          sendJson(res, 200, { ok: true, result });
+          return;
+        }
+        if (type === 'json') {
+          const url = String(body.url || '').trim();
+          const arrayPath = typeof body.arrayPath === 'string' ? body.arrayPath : undefined;
+          const result = await inspectJsonUrl(url, arrayPath);
+          sendJson(res, 200, { ok: true, result });
+          return;
+        }
+        sendError(res, 400, 'Tipe connector tidak dikenali.');
+        return;
+      }
+
+      // Add a new connector
+      if (method === 'POST' && pathname === '/api/connectors') {
+        const body = await readJsonBody(req);
+        const config = loadConfig();
+
+        if (typeof body.saveGlobalNotionToken === 'string' && body.saveGlobalNotionToken.trim()) {
+          config.notionToken = body.saveGlobalNotionToken.trim();
+        }
+
+        const connector = body.connector as ConnectorConfig | undefined;
+        if (!connector || !connector.type || !connector.name) {
+          sendError(res, 400, 'Data connector tidak lengkap.');
+          return;
+        }
+
+        const withId: ConnectorConfig = {
+          ...connector,
+          id: connector.id || `conn_${Date.now()}`,
+          enabled: connector.enabled !== false
+        };
+
+        const existingIdx = config.connectors.findIndex((c) => c.id === withId.id);
+        if (existingIdx >= 0) {
+          config.connectors[existingIdx] = withId;
+        } else {
+          config.connectors.push(withId);
+        }
+        const saved = saveConfig(config);
+        sendJson(res, 200, { ok: true, connector: withId, config: saved });
+        return;
+      }
+
+      // Toggle / delete connector
+      const connMatch = pathname.match(/^\/api\/connectors\/([^/]+)$/);
+      if (connMatch) {
+        const id = decodeURIComponent(connMatch[1]);
+        const config = loadConfig();
+        const idx = config.connectors.findIndex((c) => c.id === id);
+        if (idx === -1) {
+          sendError(res, 404, 'Connector tidak ditemukan.');
+          return;
+        }
+        if (method === 'DELETE') {
+          config.connectors.splice(idx, 1);
+          const saved = saveConfig(config);
+          sendJson(res, 200, { ok: true, config: saved });
+          return;
+        }
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req);
+          config.connectors[idx] = { ...config.connectors[idx], ...body } as ConnectorConfig;
+          const saved = saveConfig(config);
+          sendJson(res, 200, { ok: true, connector: saved.connectors[idx], config: saved });
+          return;
+        }
+      }
+
+      // Sync now (with optional notify)
+      if (method === 'POST' && pathname === '/api/sync') {
+        const body = await readJsonBody(req);
+        const result = await scheduler.runSync({ notify: Boolean(body.notify) });
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      // WhatsApp endpoints
+      if (method === 'POST' && pathname === '/api/notifiers/whatsapp/connect') {
+        await whatsappService.connect();
+        sendJson(res, 200, { ok: true, whatsapp: whatsappService.getSnapshot() });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/notifiers/whatsapp/disconnect') {
+        const body = await readJsonBody(req);
+        await whatsappService.disconnect(Boolean(body.clearSession));
+        sendJson(res, 200, { ok: true, whatsapp: whatsappService.getSnapshot() });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/notifiers/whatsapp/test') {
+        const body = await readJsonBody(req);
+        const config = loadConfig();
+        const phone = String(body.targetPhone ?? config.notifiers.whatsapp.targetPhone ?? '');
+        const cc = String(body.defaultCountryCode ?? config.notifiers.whatsapp.defaultCountryCode ?? '62');
+        const msg =
+          config.language === 'id'
+            ? 'Daybreak terhubung! Ini pesan tes dari asisten pengingat lokalmu.'
+            : 'Daybreak connected! This is a test message from your local assistant.';
+        const msgId = await whatsappService.sendText(phone, cc, msg);
+        sendJson(res, 200, { ok: true, msgId });
+        return;
+      }
+
+      // Telegram endpoints
+      if (method === 'POST' && pathname === '/api/notifiers/telegram/verify') {
+        const body = await readJsonBody(req);
+        const bot = await verifyTelegramBot(String(body.botToken || ''));
+        sendJson(res, 200, { ok: true, bot });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/notifiers/telegram/detect-chat') {
+        const body = await readJsonBody(req);
+        const chats = await detectTelegramChats(String(body.botToken || ''));
+        sendJson(res, 200, { ok: true, chats });
+        return;
+      }
+      if (method === 'POST' && pathname === '/api/notifiers/telegram/test') {
+        const body = await readJsonBody(req);
+        const config = loadConfig();
+        const token = String(body.botToken || config.notifiers.telegram.botToken || '');
+        const chatId = String(body.chatId || config.notifiers.telegram.chatId || '');
+        const msg =
+          config.language === 'id'
+            ? 'Daybreak terhubung! Ini pesan tes Telegram dari asisten lokalmu.'
+            : 'Daybreak connected! This is a Telegram test message from your local assistant.';
+        await sendTelegramMessage(token, chatId, msg);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // Desktop Notification test
+      if (method === 'POST' && pathname === '/api/notifiers/desktop/test') {
+        const config = loadConfig();
+        await sendDesktopNotification(
+          'Daybreak',
+          config.language === 'id'
+            ? 'Notifikasi desktop lintas OS aktif dan siap digunakan!'
+            : 'Cross-OS desktop notifications are active!'
+        );
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      // Export snapshots
+      if (method === 'GET' && pathname === '/api/export/focus.json') {
+        const audit = loadLastAudit();
+        sendJson(res, audit ? 200 : 404, audit ?? { error: 'Belum ada data audit.' });
+        return;
+      }
+      if (method === 'GET' && pathname === '/api/export/focus.txt') {
+        const audit = loadLastAudit();
+        res.writeHead(audit ? 200 : 404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(audit?.summaryText ?? 'Belum ada data audit.');
+        return;
+      }
+
+      // Static frontend
+      if (method === 'GET' && serveStatic(res, publicDir, pathname)) {
+        return;
+      }
+
+      sendError(res, 404, `Endpoint tidak ditemukan: ${method} ${pathname}`);
+    } catch (err) {
+      sendError(res, 400, err);
+    }
+  });
+
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(port, host, () => {
+      const addr = server.address();
+      const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+      const displayHost = host === '0.0.0.0' ? 'localhost' : host;
+      resolve({
+        server,
+        port: actualPort,
+        url: `http://${displayHost}:${actualPort}`
+      });
+    });
+  });
+}

@@ -1,0 +1,901 @@
+const I18N = {
+  id: {
+    tabDashboard: 'Radar Fokus',
+    tabConnectors: 'Koneksi Link',
+    tabChannels: 'Notifikasi',
+    tabSettings: 'Jadwal & Aturan',
+    btnSync: 'Sync',
+    btnSyncNotify: 'Sync & Kirim',
+    onboardingPill: 'Setup < 5 Menit · 100% Lokal',
+    onboardingTitle: 'Hubungkan link Notion, Sheet, atau Kalender kamu tanpa ngoding.',
+    onboardingDesc: 'Semua token dan sesi WhatsApp/Telegram tersimpan aman di komputer kamu sendiri.',
+    step1: 'Tempel Link Sumber',
+    step2: 'Hubungkan WA / Telegram',
+    step3: 'Atur Jam Kerja & Jalan',
+    btnStartSetup: 'Tambahkan Link Pertama',
+    btnSetupNotif: 'Setup WhatsApp / Telegram',
+    kpiOverdue: 'Tugas Tertinggal',
+    kpiToday: 'Fokus Hari Ini',
+    kpiUpcoming: 'Radar Mendatang',
+    kpiUrgent: 'Urgent / Fast-Track',
+    secOverdue: 'Tugas Tertinggal (Overdue Backlog)',
+    secToday: 'Fokus Hari Ini',
+    secUpcoming: 'Radar Mendatang',
+    secDigest: 'Ringkasan Pesan Siap Kirim',
+    secLiveLog: 'Aktivitas Sistem',
+    btnCopy: 'Salin',
+    addConnectorTitle: 'Tambah Koneksi Baru (Tinggal Tempel Link)',
+    notionGuideTitle: 'Cara cepat hubungkan Notion (1 menit)',
+    notionStep1: 'Buka notion.so/my-integrations -> klik New Integration -> salin tokennya.',
+    notionStep2: 'Di halaman Database Notion kamu, klik menu ... di kanan atas -> Connections -> pilih integration tadi.',
+    notionStep3: 'Salin link halaman/database Notion kamu dan tempel di bawah ini.',
+    lblNotionToken: 'Notion Integration Token (disimpan lokal untuk semua DB)',
+    lblNotionUrl: 'Link Database / Halaman Notion',
+    sheetGuide: 'Pastikan akses Google Sheet diset ke Anyone with the link (Viewer), lalu tempel link-nya di bawah.',
+    lblSheetUrl: 'Link Google Sheet',
+    lblPreferDmy: 'Format tanggal Indonesia/DMY (DD/MM/YYYY)',
+    icalGuide: 'Tempel link Secret/Public iCal (.ics atau webcal://) dari Google Calendar, Apple Calendar, atau jadwal kuliah.',
+    lblIcalUrl: 'Link Kalender (.ics)',
+    jsonGuide: 'Hubungkan ke endpoint JSON mana saja (API tugas, GitHub issues, backend custom).',
+    lblJsonUrl: 'Link JSON Endpoint',
+    lblJsonPath: 'Array Path (opsional, kosongkan untuk deteksi otomatis)',
+    btnInspectLink: 'Periksa & Baca Link',
+    lblSourceName: 'Nama Label Sumber',
+    btnSaveConnector: 'Simpan Koneksi & Sync',
+    savedConnectorsTitle: 'Sumber Terhubung',
+    enableWa: 'Aktifkan pengingat WhatsApp',
+    waQrHint: 'Klik "Hubungkan / Scan QR" lalu scan lewat WhatsApp -> Perangkat Tertaut.',
+    btnWaConnect: 'Hubungkan / Scan QR',
+    btnWaLogout: 'Putus / Ganti Akun',
+    lblWaTarget: 'Nomor Tujuan (kosongkan = kirim ke nomor WA sendiri)',
+    lblWaCc: 'Kode Negara Default',
+    btnTestWa: 'Kirim Tes WA',
+    enableTg: 'Aktifkan pengingat Telegram',
+    tgGuide: 'Buat bot di @BotFather, tempel tokennya, kirim /start ke botmu, lalu klik Deteksi Chat ID.',
+    btnVerifyBot: 'Cek Bot',
+    btnDetectChat: 'Deteksi Chat ID',
+    btnTestTg: 'Kirim Tes Telegram',
+    desktopTitle: 'Notifikasi Desktop OS',
+    enableDesktop: 'Tampilkan popup notifikasi native (macOS / Windows / Linux)',
+    desktopHint: 'Cocok untuk pengingat cepat saat laptop sedang dipakai bekerja.',
+    btnTestDesktop: 'Tes Notifikasi Desktop',
+    btnSaveChannels: 'Simpan Pengaturan Notifikasi',
+    rulesTitle: 'Jam Kerja, Rollover & Jadwal Pengingat',
+    lblTimezone: 'Zona Waktu (IANA Timezone)',
+    btnDetectTz: 'Otomatis',
+    lblRollover: 'Jam Pergantian Hari Kerja (Night-Owl Rollover)',
+    lblScheduleTimes: 'Jam Kirim Otomatis (pisahkan koma, format 24 jam)',
+    lblCatchup: 'Catch-up saat laptop baru menyala (menit, 0 = mati)',
+    lblRadarDays: 'Rentang Radar Mendatang (H-X hari ke depan)',
+    lblUrgentDays: 'Batas Urgent / Fast-Track (<= X hari)',
+    lblDataDir: 'Lokasi config & snapshot lokal:',
+    btnSaveSettings: 'Simpan Aturan & Jadwal'
+  },
+  en: {
+    tabDashboard: 'Focus Radar',
+    tabConnectors: 'Link Connectors',
+    tabChannels: 'Notifications',
+    tabSettings: 'Schedule & Rules',
+    btnSync: 'Sync',
+    btnSyncNotify: 'Sync & Send',
+    onboardingPill: '< 5 Min Setup · 100% Local',
+    onboardingTitle: 'Connect your Notion, Google Sheet, or Calendar links without touching code.',
+    onboardingDesc: 'All tokens, WhatsApp sessions, and schedules stay safely on your own machine.',
+    step1: 'Paste a Source Link',
+    step2: 'Connect WA / Telegram',
+    step3: 'Set Rollover & Go',
+    btnStartSetup: 'Add Your First Link',
+    btnSetupNotif: 'Setup WhatsApp / Telegram',
+    kpiOverdue: 'Overdue Backlog',
+    kpiToday: "Today's Focus",
+    kpiUpcoming: 'Upcoming Radar',
+    kpiUrgent: 'Urgent / Fast-Track',
+    secOverdue: 'Overdue Backlog',
+    secToday: "Today's Focus",
+    secUpcoming: 'Upcoming Radar',
+    secDigest: 'Ready-to-Send Digest',
+    secLiveLog: 'System Activity',
+    btnCopy: 'Copy',
+    addConnectorTitle: 'Add New Connector (Just Paste a Link)',
+    notionGuideTitle: 'Quick Notion setup guide (1 minute)',
+    notionStep1: 'Open notion.so/my-integrations -> click New Integration -> copy the token.',
+    notionStep2: 'Open your Notion Database -> click ... top-right -> Connections -> add your integration.',
+    notionStep3: 'Copy the Notion database or page link and paste it below.',
+    lblNotionToken: 'Notion Integration Token (saved locally for all DBs)',
+    lblNotionUrl: 'Notion Database / Page Link',
+    sheetGuide: 'Make sure your Google Sheet is shared as "Anyone with the link (Viewer)", then paste its URL below.',
+    lblSheetUrl: 'Google Sheet Link',
+    lblPreferDmy: 'Prefer DD/MM/YYYY date format',
+    icalGuide: 'Paste a Secret/Public iCal link (.ics or webcal://) from Google Calendar, Apple Calendar, etc.',
+    lblIcalUrl: 'Calendar Link (.ics)',
+    jsonGuide: 'Connect any JSON API endpoint (tasks API, GitHub issues, custom backend).',
+    lblJsonUrl: 'JSON Endpoint URL',
+    lblJsonPath: 'Array Path (optional, leave empty for auto-detect)',
+    btnInspectLink: 'Inspect Link',
+    lblSourceName: 'Source Label Name',
+    btnSaveConnector: 'Save Connector & Sync',
+    savedConnectorsTitle: 'Connected Sources',
+    enableWa: 'Enable WhatsApp reminders',
+    waQrHint: 'Click "Connect / Show QR", then scan in WhatsApp -> Linked Devices.',
+    btnWaConnect: 'Connect / Show QR',
+    btnWaLogout: 'Disconnect / Unlink',
+    lblWaTarget: 'Target Number (leave blank = send to your own number)',
+    lblWaCc: 'Default Country Code',
+    btnTestWa: 'Send Test WA',
+    enableTg: 'Enable Telegram reminders',
+    tgGuide: 'Create a bot via @BotFather, paste the token, send /start to your bot, then click Detect Chat ID.',
+    btnVerifyBot: 'Verify Bot',
+    btnDetectChat: 'Detect Chat ID',
+    btnTestTg: 'Send Test Telegram',
+    desktopTitle: 'OS Desktop Notifications',
+    enableDesktop: 'Show native OS notifications (macOS / Windows / Linux)',
+    desktopHint: 'Great for gentle nudges while you are actively working on your computer.',
+    btnTestDesktop: 'Test Desktop Notification',
+    btnSaveChannels: 'Save Notification Settings',
+    rulesTitle: 'Workday Rollover, Schedules & Rules',
+    lblTimezone: 'Timezone (IANA)',
+    btnDetectTz: 'Auto-Detect',
+    lblRollover: 'Workday Rollover Hour (Night-Owl Cutoff)',
+    lblScheduleTimes: 'Auto-Send Times (comma-separated, 24h)',
+    lblCatchup: 'Wake-from-sleep catch-up window (minutes, 0 = off)',
+    lblRadarDays: 'Upcoming Radar Window (days ahead)',
+    lblUrgentDays: 'Urgent / Fast-Track Threshold (<= days)',
+    lblDataDir: 'Local config & snapshots path:',
+    btnSaveSettings: 'Save Schedule & Rules'
+  }
+};
+
+let appState = {
+  config: null,
+  audit: null,
+  workday: null,
+  whatsapp: null,
+  selectedType: 'notion',
+  lastInspect: null
+};
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg, type = 'info') {
+  const container = $('toastContainer');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+function appendLog(msg) {
+  const box = $('activityLog');
+  const row = document.createElement('div');
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  row.textContent = `[${time}] ${msg}`;
+  box.prepend(row);
+  while (box.children.length > 30) {
+    box.lastChild.remove();
+  }
+}
+
+async function api(url, method = 'GET', body = null) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json();
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function applyLanguage(lang) {
+  const dict = I18N[lang] || I18N.id;
+  $('langToggleBtn').textContent = lang.toUpperCase();
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.getAttribute('data-i18n');
+    if (dict[key]) {
+      el.textContent = dict[key];
+    }
+  });
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll('.nav-tab').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.tab-panel').forEach((p) => {
+    p.classList.toggle('active', p.id === `tab-${tabName}`);
+  });
+}
+
+function renderTaskList(containerId, items, emptyText) {
+  const container = $(containerId);
+  if (!items || items.length === 0) {
+    container.innerHTML = `<div class="empty-state">${escapeHtml(emptyText)}</div>`;
+    return;
+  }
+  container.innerHTML = items
+    .map((item) => {
+      const badgeClass =
+        item.diffWorkday < 0
+          ? 'badge-danger'
+          : item.isUrgent
+          ? 'badge-amber'
+          : 'badge-info';
+      const urgentPill = item.urgentReason
+        ? `<span class="badge badge-danger">${escapeHtml(item.urgentReason)}</span>`
+        : '';
+      const linkHtml = item.url
+        ? `<a href="${escapeHtml(item.url)}" target="_blank" class="btn btn-ghost btn-xs">Open</a>`
+        : '';
+      return `
+        <div class="task-row">
+          <div>
+            <div class="task-title">${escapeHtml(item.title)}</div>
+            <div class="task-meta">
+              <span class="badge ${badgeClass}">${escapeHtml(item.badge)}</span>
+              <span>${escapeHtml(item.prettyDate)}</span> ·
+              <span>${escapeHtml(item.sourceName)}</span>
+              ${item.status ? ` · <span>${escapeHtml(item.status)}</span>` : ''}
+              ${urgentPill}
+            </div>
+            ${item.notes ? `<div class="task-notes">${escapeHtml(item.notes.slice(0, 120))}</div>` : ''}
+          </div>
+          ${linkHtml}
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderDashboard() {
+  const { config, audit, workday } = appState;
+  if (!config) return;
+
+  const isId = config.language === 'id';
+  $('onboardingBanner').classList.toggle('hidden', config.connectors.length > 0);
+
+  if (workday) {
+    const lateTag = workday.isLateNightSession ? (isId ? ' · Sesi Dini Hari' : ' · Late-Night') : '';
+    $('workdayBadge').textContent = `${isId ? 'Hari Kerja' : 'Workday'}: ${workday.workdayDate}${lateTag} (${config.timezone})`;
+  }
+
+  if (!audit) {
+    $('kpiOverdue').textContent = '0';
+    $('kpiToday').textContent = '0';
+    $('kpiUpcoming').textContent = '0';
+    $('kpiUrgent').textContent = '0';
+    $('overdueList').innerHTML = `<div class="empty-state">${isId ? 'Belum ada data. Klik Sync.' : 'No data yet. Click Sync.'}</div>`;
+    $('todayList').innerHTML = '';
+    $('upcomingList').innerHTML = '';
+    return;
+  }
+
+  $('kpiOverdue').textContent = String(audit.overdue.length);
+  $('kpiToday').textContent = String(audit.today.length);
+  $('kpiUpcoming').textContent = String(audit.upcomingRadar.length);
+  $('kpiUrgent').textContent = String(audit.urgentCount);
+
+  $('overdueBadge').textContent = String(audit.overdue.length);
+  $('todayBadge').textContent = String(audit.today.length);
+  $('upcomingBadge').textContent = String(audit.upcomingRadar.length);
+
+  $('sourceStatusStrip').innerHTML = (audit.sourceStatuses || [])
+    .map(
+      (s) => `
+      <span class="source-pill" title="${escapeHtml(s.error || '')}">
+        <span class="dot ${s.ok ? 'dot-ok' : 'dot-err'}"></span>
+        <strong>${escapeHtml(s.name)}</strong>
+        <span>${s.ok ? `${s.count} items` : 'Error'}</span>
+      </span>
+    `
+    )
+    .join('');
+
+  renderTaskList(
+    'overdueList',
+    audit.overdue,
+    isId ? 'Bersih! Tidak ada tugas tertinggal.' : 'Clean! No overdue tasks.'
+  );
+  renderTaskList(
+    'todayList',
+    audit.today,
+    isId ? 'Tidak ada deadline tepat hari ini.' : 'No deadlines due specifically today.'
+  );
+  renderTaskList(
+    'upcomingList',
+    audit.upcomingRadar,
+    isId ? 'Tidak ada agenda dalam rentang radar.' : 'No items in the upcoming radar window.'
+  );
+
+  $('digestPreview').textContent = audit.summaryText || '';
+}
+
+function renderSavedConnectors() {
+  const list = $('savedConnectorsList');
+  const conns = appState.config?.connectors || [];
+  $('connectorCountBadge').textContent = String(conns.length);
+
+  if (conns.length === 0) {
+    list.innerHTML = `<div class="empty-state">Belum ada link yang dihubungkan.</div>`;
+    return;
+  }
+
+  list.innerHTML = conns
+    .map(
+      (c) => `
+      <div class="connector-item">
+        <div>
+          <div class="task-title">${escapeHtml(c.name)}</div>
+          <div class="task-meta">
+            <span class="badge badge-neutral">${escapeHtml(c.type)}</span>
+            <span>${escapeHtml((c.url || '').slice(0, 48))}${(c.url || '').length > 48 ? '...' : ''}</span>
+          </div>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-secondary btn-xs" onclick="toggleConnector('${escapeHtml(c.id)}', ${!c.enabled})">
+            ${c.enabled ? 'Aktif' : 'Nonaktif'}
+          </button>
+          <button class="btn btn-danger btn-xs" onclick="deleteConnector('${escapeHtml(c.id)}')">Hapus</button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function renderWhatsAppState(snap) {
+  if (!snap) return;
+  appState.whatsapp = snap;
+  const badge = $('waStatusBadge');
+  badge.textContent = snap.state;
+  badge.className = 'badge ' + (snap.state === 'connected' ? 'badge-success' : snap.state === 'qr_ready' ? 'badge-amber' : 'badge-neutral');
+
+  const qrBox = $('waQrBox');
+  if (snap.state === 'qr_ready' && snap.qrDataUrl) {
+    qrBox.innerHTML = `
+      <img src="${snap.qrDataUrl}" alt="WhatsApp QR Code" />
+      <p class="helper-text" style="margin-top:8px;">Scan QR ini di WhatsApp &rarr; Perangkat Tertaut</p>
+    `;
+  } else if (snap.state === 'connected') {
+    qrBox.innerHTML = `
+      <div class="badge badge-success" style="font-size:13px;padding:6px 12px;">
+        Terhubung: ${escapeHtml(snap.userName || snap.userId || 'WhatsApp')}
+      </div>
+    `;
+  } else if (snap.state === 'connecting') {
+    qrBox.innerHTML = `<p class="helper-text">Menyambungkan ke WhatsApp...</p>`;
+  } else {
+    qrBox.innerHTML = `<p class="helper-text">${escapeHtml(snap.lastError || 'Belum terhubung. Klik "Hubungkan / Scan QR".')}</p>`;
+  }
+}
+
+function populateFormsFromConfig() {
+  const c = appState.config;
+  if (!c) return;
+  applyLanguage(c.language || 'id');
+  $('notionTokenInput').value = c.notionToken || '';
+  $('waEnabledInput').checked = Boolean(c.notifiers?.whatsapp?.enabled);
+  $('waTargetInput').value = c.notifiers?.whatsapp?.targetPhone || '';
+  $('waCountryCodeInput').value = c.notifiers?.whatsapp?.defaultCountryCode || '62';
+
+  $('tgEnabledInput').checked = Boolean(c.notifiers?.telegram?.enabled);
+  $('tgTokenInput').value = c.notifiers?.telegram?.botToken || '';
+  $('tgChatIdInput').value = c.notifiers?.telegram?.chatId || '';
+
+  $('desktopEnabledInput').checked = Boolean(c.notifiers?.desktop?.enabled);
+  $('timezoneInput').value = c.timezone || 'UTC';
+  $('rolloverHourInput').value = String(c.workdayRolloverHour ?? 6);
+  $('scheduleTimesInput').value = (c.scheduleTimes || []).join(', ');
+  $('catchupMinutesInput').value = String(c.missedCatchupMinutes ?? 180);
+  $('radarDaysInput').value = String(c.radarDaysAhead ?? 4);
+  $('urgentDaysInput').value = String(c.urgentThresholdDays ?? 3);
+}
+
+function renderMappingUI(type, result) {
+  const box = $('inspectResultBox');
+  const mappingDiv = $('mappingFieldsContainer');
+  const previewDiv = $('previewTableWrap');
+  box.classList.remove('hidden');
+
+  if (type === 'notion') {
+    $('inspectDetectedTitle').textContent = `Notion DB: ${result.title}`;
+    $('inspectSubInfo').textContent = result.discoveredFromPage
+      ? `Ditemukan otomatis dari halaman Notion (${result.availableChildDatabases?.length || 1} database).`
+      : `Database ID: ${result.databaseId} (${result.properties.length} kolom)`;
+    $('connNameInput').value = result.title || 'Notion Tracker';
+
+    const optHtml = (selected, includeNone = false) => {
+      const none = includeNone ? '<option value="">(Tidak dipakai)</option>' : '';
+      return (
+        none +
+        result.properties
+          .map(
+            (p) =>
+              `<option value="${escapeHtml(p.name)}" ${p.name === selected ? 'selected' : ''}>${escapeHtml(p.name)} (${escapeHtml(p.type)})</option>`
+          )
+          .join('')
+      );
+    };
+
+    const m = result.suggestedMapping;
+    mappingDiv.innerHTML = `
+      <label class="field"><span>Kolom Judul / Nama</span><select id="mapNotionTitle">${optHtml(m.titleProp)}</select></label>
+      <label class="field"><span>Kolom Tanggal / Deadline</span><select id="mapNotionDate">${optHtml(m.dateProp, true)}</select></label>
+      <label class="field"><span>Kolom Status</span><select id="mapNotionStatus">${optHtml(m.statusProp || '', true)}</select></label>
+      <label class="field"><span>Nilai Status Selesai (koma)</span><input id="mapNotionDone" value="${escapeHtml((m.doneValues || []).join(', '))}" /></label>
+      <label class="field"><span>Kolom Catatan (opsional)</span><select id="mapNotionNotes">${optHtml(m.notesProp || '', true)}</select></label>
+      <label class="field"><span>Kolom Tgl Masuk / Fast-Track (opsional)</span><select id="mapNotionSub">${optHtml(m.submittedDateProp || '', true)}</select></label>
+    `;
+    renderSampleTable(previewDiv, result.sampleRows);
+    return;
+  }
+
+  if (type === 'google-sheet') {
+    $('inspectDetectedTitle').textContent = `Google Sheet (${result.headers.length} kolom)`;
+    $('inspectSubInfo').textContent = `Preview tanggal: ${(result.sampleParsedDates || []).join(' | ')}`;
+    $('connNameInput').value = 'Google Sheet Tracker';
+
+    const optCol = (selected, includeNone = false) => {
+      const none = includeNone ? '<option value="">(Tidak dipakai)</option>' : '';
+      return (
+        none +
+        result.headers
+          .map(
+            (h) =>
+              `<option value="${h.index}" ${h.index === selected ? 'selected' : ''}>[${h.index + 1}] ${escapeHtml(h.name)}</option>`
+          )
+          .join('')
+      );
+    };
+
+    const m = result.suggestedMapping;
+    mappingDiv.innerHTML = `
+      <label class="field"><span>Kolom Nama / Judul</span><select id="mapSheetTitle">${optCol(m.titleCol)}</select></label>
+      <label class="field"><span>Kolom Tanggal / Deadline</span><select id="mapSheetDate">${optCol(m.dateCol)}</select></label>
+      <label class="field"><span>Kolom Status (opsional)</span><select id="mapSheetStatus">${optCol(m.statusCol ?? '', true)}</select></label>
+      <label class="field"><span>Nilai Status Selesai (koma)</span><input id="mapSheetDone" value="${escapeHtml((m.doneValues || []).join(', '))}" /></label>
+      <label class="field"><span>Kolom Tgl Masuk / Timestamp (opsional)</span><select id="mapSheetSub">${optCol(m.submittedDateCol ?? '', true)}</select></label>
+      <label class="field"><span>Mulai dari Tanggal (opsional)</span><input id="mapSheetStartFilter" placeholder="2026-12-01" /></label>
+    `;
+    renderSampleTable(previewDiv, result.sampleRows);
+    return;
+  }
+
+  if (type === 'ical') {
+    $('inspectDetectedTitle').textContent = `Kalender: ${result.calendarName}`;
+    $('inspectSubInfo').textContent = `Total ${result.totalEvents} acara ditemukan.`;
+    $('connNameInput').value = result.calendarName || 'Kalender .ics';
+    mappingDiv.innerHTML = '';
+    renderSampleTable(previewDiv, result.previewEvents);
+    return;
+  }
+
+  if (type === 'json') {
+    $('inspectDetectedTitle').textContent = `JSON Endpoint (${result.totalRecords} record)`;
+    $('inspectSubInfo').textContent = `Array path: ${result.resolvedArrayPath}`;
+    $('connNameInput').value = 'JSON Feed';
+
+    const optField = (selected, includeNone = false) => {
+      const none = includeNone ? '<option value="">(Tidak dipakai)</option>' : '';
+      return (
+        none +
+        result.fields
+          .map((f) => `<option value="${escapeHtml(f)}" ${f === selected ? 'selected' : ''}>${escapeHtml(f)}</option>`)
+          .join('')
+      );
+    };
+    const m = result.suggestedMapping;
+    mappingDiv.innerHTML = `
+      <label class="field"><span>Field Judul</span><select id="mapJsonTitle">${optField(m.titleField)}</select></label>
+      <label class="field"><span>Field Tanggal</span><select id="mapJsonDate">${optField(m.dateField)}</select></label>
+      <label class="field"><span>Field Status (opsional)</span><select id="mapJsonStatus">${optField(m.statusField || '', true)}</select></label>
+      <label class="field"><span>Nilai Status Selesai (koma)</span><input id="mapJsonDone" value="${escapeHtml((m.doneValues || []).join(', '))}" /></label>
+    `;
+    renderSampleTable(previewDiv, result.sampleRows);
+  }
+}
+
+function renderSampleTable(container, rows) {
+  if (!rows || rows.length === 0) {
+    container.innerHTML = '<div class="empty-state" style="padding:10px;">Belum ada baris preview.</div>';
+    return;
+  }
+  const cols = Array.from(new Set(rows.flatMap((r) => Object.keys(r)))).slice(0, 6);
+  container.innerHTML = `
+    <table class="preview-table">
+      <thead><tr>${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead>
+      <tbody>
+        ${rows
+          .map(
+            (r) =>
+              `<tr>${cols.map((c) => `<td>${escapeHtml(typeof r[c] === 'object' ? JSON.stringify(r[c]) : r[c] ?? '')}</td>`).join('')}</tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+window.toggleConnector = async (id, enabled) => {
+  try {
+    const res = await api(`/api/connectors/${encodeURIComponent(id)}`, 'PATCH', { enabled });
+    appState.config = res.config;
+    renderSavedConnectors();
+    showToast('Status koneksi diperbarui.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+};
+
+window.deleteConnector = async (id) => {
+  try {
+    const res = await api(`/api/connectors/${encodeURIComponent(id)}`, 'DELETE');
+    appState.config = res.config;
+    renderSavedConnectors();
+    renderDashboard();
+    showToast('Koneksi dihapus.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+};
+
+async function runSync(notify = false) {
+  const btn = notify ? $('syncNotifyBtn') : $('syncOnlyBtn');
+  btn.disabled = true;
+  try {
+    const res = await api('/api/sync', 'POST', { notify });
+    appState.audit = res.audit;
+    renderDashboard();
+    if (notify) {
+      const okCount = (res.deliveries || []).filter((d) => d.ok).length;
+      const failMsgs = (res.deliveries || []).filter((d) => !d.ok).map((d) => `${d.channel}: ${d.error}`);
+      if (failMsgs.length > 0) {
+        showToast(`Terkirim ${okCount}, gagal: ${failMsgs.join('; ')}`, 'error');
+      } else {
+        showToast(`Sync & kirim notifikasi berhasil (${okCount} channel).`, 'success');
+      }
+    } else {
+      showToast('Sinkronisasi selesai!', 'success');
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function init() {
+  const status = await api('/api/status');
+  appState.config = status.config;
+  appState.audit = status.audit;
+  appState.workday = status.workday;
+  $('dataDirText').textContent = status.dataDir;
+  $('platformBadge').textContent = status.platform;
+
+  populateFormsFromConfig();
+  renderDashboard();
+  renderSavedConnectors();
+  renderWhatsAppState(status.whatsapp);
+
+  // Live SSE updates
+  const evt = new EventSource('/api/events');
+  evt.addEventListener('whatsapp', (e) => renderWhatsAppState(JSON.parse(e.data)));
+  evt.addEventListener('audit', (e) => {
+    const payload = JSON.parse(e.data);
+    appState.audit = payload.audit;
+    renderDashboard();
+  });
+  evt.addEventListener('log', (e) => {
+    const payload = JSON.parse(e.data);
+    appendLog(payload.message);
+  });
+}
+
+document.querySelectorAll('.nav-tab').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+$('startWizardBtn').addEventListener('click', () => switchTab('connectors'));
+$('goChannelsBtn').addEventListener('click', () => switchTab('channels'));
+
+$('langToggleBtn').addEventListener('click', async () => {
+  const next = appState.config?.language === 'id' ? 'en' : 'id';
+  try {
+    const res = await api('/api/config', 'PUT', { language: next });
+    appState.config = res.config;
+    applyLanguage(next);
+    renderDashboard();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('syncOnlyBtn').addEventListener('click', () => runSync(false));
+$('syncNotifyBtn').addEventListener('click', () => runSync(true));
+
+$('copyDigestBtn').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('digestPreview').textContent);
+    showToast('Ringkasan disalin ke clipboard!', 'success');
+  } catch {
+    showToast('Gagal menyalin otomatis.', 'error');
+  }
+});
+
+document.querySelectorAll('#connectorTypePills .type-pill').forEach((pill) => {
+  pill.addEventListener('click', () => {
+    appState.selectedType = pill.dataset.type;
+    appState.lastInspect = null;
+    $('inspectResultBox').classList.add('hidden');
+    document.querySelectorAll('#connectorTypePills .type-pill').forEach((p) => p.classList.remove('active'));
+    pill.classList.add('active');
+    document.querySelectorAll('.connector-form').forEach((f) => f.classList.add('hidden'));
+    $(`form-${appState.selectedType}`).classList.remove('hidden');
+  });
+});
+
+$('inspectLinkBtn').addEventListener('click', async () => {
+  const btn = $('inspectLinkBtn');
+  btn.disabled = true;
+  try {
+    const type = appState.selectedType;
+    let payload = { type };
+    if (type === 'notion') {
+      payload.token = $('notionTokenInput').value.trim();
+      payload.url = $('notionUrlInput').value.trim();
+    } else if (type === 'google-sheet') {
+      payload.url = $('sheetUrlInput').value.trim();
+      payload.preferDMY = $('sheetPreferDmy').checked;
+    } else if (type === 'ical') {
+      payload.url = $('icalUrlInput').value.trim();
+    } else if (type === 'json') {
+      payload.url = $('jsonUrlInput').value.trim();
+      payload.arrayPath = $('jsonPathInput').value.trim();
+    }
+
+    const res = await api('/api/connectors/inspect', 'POST', payload);
+    appState.lastInspect = { type, payload, result: res.result };
+    renderMappingUI(type, res.result);
+    showToast('Link berhasil dibaca! Cek pemetaan kolom di bawah.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('saveConnectorBtn').addEventListener('click', async () => {
+  if (!appState.lastInspect) return;
+  const { type, payload, result } = appState.lastInspect;
+  const name = $('connNameInput').value.trim() || 'Untitled Source';
+  const parseCsvWords = (val) => val.split(',').map((s) => s.trim()).filter(Boolean);
+
+  let connector;
+  let saveGlobalNotionToken;
+
+  if (type === 'notion') {
+    saveGlobalNotionToken = payload.token;
+    connector = {
+      type: 'notion',
+      name,
+      enabled: true,
+      url: payload.url,
+      databaseId: result.databaseId,
+      mapping: {
+        titleProp: $('mapNotionTitle').value,
+        dateProp: $('mapNotionDate').value,
+        statusProp: $('mapNotionStatus').value || undefined,
+        doneValues: parseCsvWords($('mapNotionDone').value),
+        notesProp: $('mapNotionNotes').value || undefined,
+        submittedDateProp: $('mapNotionSub').value || undefined
+      }
+    };
+  } else if (type === 'google-sheet') {
+    const numOrUndef = (v) => (v === '' ? undefined : Number(v));
+    connector = {
+      type: 'google-sheet',
+      name,
+      enabled: true,
+      url: payload.url,
+      spreadsheetId: result.spreadsheetId,
+      gid: result.gid,
+      preferDMY: Boolean(payload.preferDMY),
+      startDateFilter: $('mapSheetStartFilter').value.trim() || undefined,
+      mapping: {
+        titleCol: Number($('mapSheetTitle').value),
+        dateCol: Number($('mapSheetDate').value),
+        statusCol: numOrUndef($('mapSheetStatus').value),
+        doneValues: parseCsvWords($('mapSheetDone').value),
+        submittedDateCol: numOrUndef($('mapSheetSub').value)
+      }
+    };
+  } else if (type === 'ical') {
+    connector = {
+      type: 'ical',
+      name,
+      enabled: true,
+      url: result.normalizedUrl
+    };
+  } else if (type === 'json') {
+    connector = {
+      type: 'json',
+      name,
+      enabled: true,
+      url: payload.url,
+      arrayPath: result.resolvedArrayPath === '(root)' ? undefined : result.resolvedArrayPath,
+      mapping: {
+        titleField: $('mapJsonTitle').value,
+        dateField: $('mapJsonDate').value,
+        statusField: $('mapJsonStatus').value || undefined,
+        doneValues: parseCsvWords($('mapJsonDone').value)
+      }
+    };
+  }
+
+  try {
+    const res = await api('/api/connectors', 'POST', { connector, saveGlobalNotionToken });
+    appState.config = res.config;
+    $('inspectResultBox').classList.add('hidden');
+    renderSavedConnectors();
+    showToast('Koneksi disimpan! Mengambil data...', 'success');
+    await runSync(false);
+    switchTab('dashboard');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+// WhatsApp actions
+$('waConnectBtn').addEventListener('click', async () => {
+  try {
+    const res = await api('/api/notifiers/whatsapp/connect', 'POST', {});
+    renderWhatsAppState(res.whatsapp);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('waDisconnectBtn').addEventListener('click', async () => {
+  try {
+    const res = await api('/api/notifiers/whatsapp/disconnect', 'POST', { clearSession: true });
+    renderWhatsAppState(res.whatsapp);
+    showToast('Sesi WhatsApp diputus.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('waTestBtn').addEventListener('click', async () => {
+  try {
+    await api('/api/notifiers/whatsapp/test', 'POST', {
+      targetPhone: $('waTargetInput').value.trim(),
+      defaultCountryCode: $('waCountryCodeInput').value.trim() || '62'
+    });
+    showToast('Pesan tes WhatsApp terkirim!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+// Telegram actions
+$('tgVerifyBtn').addEventListener('click', async () => {
+  try {
+    const res = await api('/api/notifiers/telegram/verify', 'POST', { botToken: $('tgTokenInput').value.trim() });
+    $('tgBotBadge').textContent = `@${res.bot.username || res.bot.firstName}`;
+    showToast(`Bot terverifikasi: @${res.bot.username}`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('tgDetectChatBtn').addEventListener('click', async () => {
+  try {
+    const res = await api('/api/notifiers/telegram/detect-chat', 'POST', { botToken: $('tgTokenInput').value.trim() });
+    const box = $('tgDetectedChats');
+    if (!res.chats || res.chats.length === 0) {
+      box.innerHTML = '<div class="empty-state">Belum ada chat masuk. Kirim /start ke botmu di Telegram lalu klik lagi.</div>';
+      return;
+    }
+    box.innerHTML = res.chats
+      .map(
+        (c) => `<button type="button" class="chat-pick-btn" data-chat="${escapeHtml(c.chatId)}">${escapeHtml(c.label)} (${escapeHtml(c.chatId)})</button>`
+      )
+      .join('');
+    box.querySelectorAll('.chat-pick-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        $('tgChatIdInput').value = b.dataset.chat;
+        showToast(`Chat ID ${b.dataset.chat} dipilih.`, 'success');
+      });
+    });
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('tgTestBtn').addEventListener('click', async () => {
+  try {
+    await api('/api/notifiers/telegram/test', 'POST', {
+      botToken: $('tgTokenInput').value.trim(),
+      chatId: $('tgChatIdInput').value.trim()
+    });
+    showToast('Pesan tes Telegram terkirim!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('desktopTestBtn').addEventListener('click', async () => {
+  try {
+    await api('/api/notifiers/desktop/test', 'POST', {});
+    showToast('Notifikasi desktop dipicu!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('saveChannelsBtn').addEventListener('click', async () => {
+  try {
+    const res = await api('/api/config', 'PUT', {
+      notifiers: {
+        whatsapp: {
+          enabled: $('waEnabledInput').checked,
+          targetPhone: $('waTargetInput').value.trim(),
+          defaultCountryCode: $('waCountryCodeInput').value.trim() || '62'
+        },
+        telegram: {
+          enabled: $('tgEnabledInput').checked,
+          botToken: $('tgTokenInput').value.trim(),
+          chatId: $('tgChatIdInput').value.trim()
+        },
+        desktop: {
+          enabled: $('desktopEnabledInput').checked
+        }
+      }
+    });
+    appState.config = res.config;
+    showToast('Pengaturan notifikasi disimpan!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+$('detectTzBtn').addEventListener('click', () => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (tz) $('timezoneInput').value = tz;
+});
+
+$('saveSettingsBtn').addEventListener('click', async () => {
+  try {
+    const times = $('scheduleTimesInput')
+      .value.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const res = await api('/api/config', 'PUT', {
+      timezone: $('timezoneInput').value.trim(),
+      workdayRolloverHour: Number($('rolloverHourInput').value),
+      scheduleTimes: times,
+      missedCatchupMinutes: Number($('catchupMinutesInput').value),
+      radarDaysAhead: Number($('radarDaysInput').value),
+      urgentThresholdDays: Number($('urgentDaysInput').value)
+    });
+    appState.config = res.config;
+    showToast('Jadwal & aturan disimpan!', 'success');
+    const st = await api('/api/status');
+    appState.workday = st.workday;
+    renderDashboard();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+init().catch((err) => showToast(err.message, 'error'));

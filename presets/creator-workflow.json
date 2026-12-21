@@ -1,0 +1,11 @@
+{
+  "name": "Content Creator & Client Tracker Preset",
+  "description": "Tracks Notion content calendar + Google Sheet client orders with Fast-Track <= 3d alerts",
+  "settings": {
+    "workdayRolloverHour": 6,
+    "radarDaysAhead": 5,
+    "urgentThresholdDays": 3,
+    "scheduleTimes": ["08:00", "19:30"],
+    "missedCatchupMinutes": 240
+  }
+}

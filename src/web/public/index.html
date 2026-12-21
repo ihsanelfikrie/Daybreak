@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daybreak — Local Assistant & Link Reminder</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">☀</div>
+        <div>
+          <div class="brand-title">Daybreak</div>
+          <div class="brand-sub" id="workdayBadge">Loading local status...</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="nav-tab active" data-tab="dashboard" data-i18n="tabDashboard">Radar Fokus</button>
+        <button class="nav-tab" data-tab="connectors" data-i18n="tabConnectors">Koneksi Link</button>
+        <button class="nav-tab" data-tab="channels" data-i18n="tabChannels">Notifikasi</button>
+        <button class="nav-tab" data-tab="settings" data-i18n="tabSettings">Jadwal & Aturan</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="btn btn-ghost btn-sm" id="langToggleBtn" title="Switch Language">ID</button>
+        <button class="btn btn-secondary btn-sm" id="syncOnlyBtn" data-i18n="btnSync">Sync</button>
+        <button class="btn btn-primary btn-sm" id="syncNotifyBtn" data-i18n="btnSyncNotify">Sync & Kirim</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- First-time Onboarding Banner -->
+      <section class="onboarding-card hidden" id="onboardingBanner">
+        <div class="onboarding-copy">
+          <span class="pill pill-amber" data-i18n="onboardingPill">Setup &lt; 5 Menit · 100% Lokal</span>
+          <h1 data-i18n="onboardingTitle">Hubungkan link Notion, Sheet, atau Kalender kamu tanpa ngoding.</h1>
+          <p data-i18n="onboardingDesc">Semua token dan sesi WhatsApp/Telegram tersimpan aman di komputer kamu sendiri.</p>
+          <div class="onboarding-steps">
+            <div class="step-chip"><span>1</span> <strong data-i18n="step1">Tempel Link Sumber</strong></div>
+            <div class="step-chip"><span>2</span> <strong data-i18n="step2">Hubungkan WA / Telegram</strong></div>
+            <div class="step-chip"><span>3</span> <strong data-i18n="step3">Atur Jam Kerja & Jalan</strong></div>
+          </div>
+          <div class="onboarding-actions">
+            <button class="btn btn-primary" id="startWizardBtn" data-i18n="btnStartSetup">Tambahkan Link Pertama</button>
+            <button class="btn btn-secondary" id="goChannelsBtn" data-i18n="btnSetupNotif">Setup WhatsApp / Telegram</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1: DASHBOARD -->
+      <section class="tab-panel active" id="tab-dashboard">
+        <div class="kpi-grid">
+          <div class="kpi-card kpi-danger">
+            <div class="kpi-label" data-i18n="kpiOverdue">Tugas Tertinggal</div>
+            <div class="kpi-value" id="kpiOverdue">0</div>
+          </div>
+          <div class="kpi-card kpi-amber">
+            <div class="kpi-label" data-i18n="kpiToday">Fokus Hari Ini</div>
+            <div class="kpi-value" id="kpiToday">0</div>
+          </div>
+          <div class="kpi-card kpi-info">
+            <div class="kpi-label" data-i18n="kpiUpcoming">Radar Mendatang</div>
+            <div class="kpi-value" id="kpiUpcoming">0</div>
+          </div>
+          <div class="kpi-card kpi-neutral">
+            <div class="kpi-label" data-i18n="kpiUrgent">Urgent / Fast-Track</div>
+            <div class="kpi-value" id="kpiUrgent">0</div>
+          </div>
+        </div>
+
+        <div class="source-strip" id="sourceStatusStrip"></div>
+
+        <div class="dashboard-columns">
+          <div class="col-main">
+            <div class="card">
+              <div class="card-header">
+                <h2 data-i18n="secOverdue">Tugas Tertinggal (Overdue Backlog)</h2>
+                <span class="badge badge-danger" id="overdueBadge">0</span>
+              </div>
+              <div class="item-list" id="overdueList"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 data-i18n="secToday">Fokus Hari Ini</h2>
+                <span class="badge badge-amber" id="todayBadge">0</span>
+              </div>
+              <div class="item-list" id="todayList"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 data-i18n="secUpcoming">Radar Mendatang</h2>
+                <span class="badge badge-info" id="upcomingBadge">0</span>
+              </div>
+              <div class="item-list" id="upcomingList"></div>
+            </div>
+          </div>
+
+          <div class="col-side">
+            <div class="card">
+              <div class="card-header">
+                <h2 data-i18n="secDigest">Ringkasan Pesan Siap Kirim</h2>
+                <div class="btn-group">
+                  <button class="btn btn-ghost btn-xs" id="copyDigestBtn" data-i18n="btnCopy">Salin</button>
+                  <a class="btn btn-ghost btn-xs" href="/api/export/focus.json" target="_blank">JSON</a>
+                </div>
+              </div>
+              <pre class="digest-box" id="digestPreview">Belum ada hasil sinkronisasi. Klik Sync untuk memuat data.</pre>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 data-i18n="secLiveLog">Aktivitas Sistem</h2>
+              </div>
+              <div class="log-box" id="activityLog"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CONNECTORS -->
+      <section class="tab-panel" id="tab-connectors">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="addConnectorTitle">Tambah Koneksi Baru (Tinggal Tempel Link)</h2>
+            </div>
+
+            <div class="type-pills" id="connectorTypePills">
+              <button class="type-pill active" data-type="notion">Notion</button>
+              <button class="type-pill" data-type="google-sheet">Google Sheet</button>
+              <button class="type-pill" data-type="ical">Kalender (.ics)</button>
+              <button class="type-pill" data-type="json">JSON Link</button>
+            </div>
+
+            <!-- Notion Form -->
+            <div class="connector-form" id="form-notion">
+              <details class="mini-guide">
+                <summary data-i18n="notionGuideTitle">Cara cepat hubungkan Notion (1 menit)</summary>
+                <ol>
+                  <li data-i18n="notionStep1">Buka <code>notion.so/my-integrations</code> &rarr; klik <strong>New Integration</strong> &rarr; salin tokennya.</li>
+                  <li data-i18n="notionStep2">Di halaman Database Notion kamu, klik menu <code>...</code> di kanan atas &rarr; <strong>Connections</strong> &rarr; pilih integration tadi.</li>
+                  <li data-i18n="notionStep3">Salin link halaman/database Notion kamu dan tempel di bawah ini.</li>
+                </ol>
+              </details>
+              <label class="field">
+                <span data-i18n="lblNotionToken">Notion Integration Token (disimpan lokal untuk semua DB)</span>
+                <input type="password" id="notionTokenInput" placeholder="ntn_... atau secret_..." />
+              </label>
+              <label class="field">
+                <span data-i18n="lblNotionUrl">Link Database / Halaman Notion</span>
+                <input type="url" id="notionUrlInput" placeholder="https://www.notion.so/..." />
+              </label>
+            </div>
+
+            <!-- Google Sheet Form -->
+            <div class="connector-form hidden" id="form-google-sheet">
+              <p class="helper-text" data-i18n="sheetGuide">Pastikan akses Google Sheet diset ke <strong>Anyone with the link (Viewer)</strong>, lalu tempel link-nya di bawah.</p>
+              <label class="field">
+                <span data-i18n="lblSheetUrl">Link Google Sheet</span>
+                <input type="url" id="sheetUrlInput" placeholder="https://docs.google.com/spreadsheets/d/.../edit#gid=0" />
+              </label>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="sheetPreferDmy" checked />
+                <span data-i18n="lblPreferDmy">Format tanggal Indonesia/DMY (DD/MM/YYYY)</span>
+              </label>
+            </div>
+
+            <!-- iCal Form -->
+            <div class="connector-form hidden" id="form-ical">
+              <p class="helper-text" data-i18n="icalGuide">Tempel link Secret/Public iCal (<code>.ics</code> atau <code>webcal://</code>) dari Google Calendar, Apple Calendar, atau jadwal kuliah.</p>
+              <label class="field">
+                <span data-i18n="lblIcalUrl">Link Kalender (.ics)</span>
+                <input type="url" id="icalUrlInput" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" />
+              </label>
+            </div>
+
+            <!-- JSON Form -->
+            <div class="connector-form hidden" id="form-json">
+              <p class="helper-text" data-i18n="jsonGuide">Hubungkan ke endpoint JSON mana saja (API tugas, GitHub issues, backend custom).</p>
+              <label class="field">
+                <span data-i18n="lblJsonUrl">Link JSON Endpoint</span>
+                <input type="url" id="jsonUrlInput" placeholder="https://api.example.com/tasks.json" />
+              </label>
+              <label class="field">
+                <span data-i18n="lblJsonPath">Array Path (opsional, kosongkan untuk deteksi otomatis)</span>
+                <input type="text" id="jsonPathInput" placeholder="data.items" />
+              </label>
+            </div>
+
+            <div class="form-actions">
+              <button class="btn btn-primary" id="inspectLinkBtn" data-i18n="btnInspectLink">Periksa &amp; Baca Link</button>
+            </div>
+
+            <!-- Mapping Preview Box -->
+            <div class="inspect-result hidden" id="inspectResultBox">
+              <div class="divider"></div>
+              <h3 id="inspectDetectedTitle">Hasil Deteksi</h3>
+              <p class="helper-text" id="inspectSubInfo"></p>
+
+              <label class="field">
+                <span data-i18n="lblSourceName">Nama Label Sumber</span>
+                <input type="text" id="connNameInput" placeholder="Contoh: To-Do List Utama" />
+              </label>
+
+              <div class="mapping-grid" id="mappingFieldsContainer"></div>
+
+              <div class="preview-table-wrap" id="previewTableWrap"></div>
+
+              <div class="form-actions">
+                <button class="btn btn-success" id="saveConnectorBtn" data-i18n="btnSaveConnector">Simpan Koneksi &amp; Sync</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="savedConnectorsTitle">Sumber Terhubung</h2>
+              <span class="badge badge-neutral" id="connectorCountBadge">0</span>
+            </div>
+            <div id="savedConnectorsList" class="connector-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: CHANNELS -->
+      <section class="tab-panel" id="tab-channels">
+        <div class="channels-grid">
+          <!-- WhatsApp -->
+          <div class="card">
+            <div class="card-header">
+              <h2>WhatsApp (Lokal)</h2>
+              <span class="badge" id="waStatusBadge">Disconnected</span>
+            </div>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="waEnabledInput" />
+              <span data-i18n="enableWa">Aktifkan pengingat WhatsApp</span>
+            </label>
+            <div class="wa-qr-area" id="waQrBox">
+              <p class="helper-text" data-i18n="waQrHint">Klik "Hubungkan / Scan QR" lalu scan lewat WhatsApp &rarr; Perangkat Tertaut.</p>
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-primary btn-sm" id="waConnectBtn" data-i18n="btnWaConnect">Hubungkan / Scan QR</button>
+              <button class="btn btn-ghost btn-sm" id="waDisconnectBtn" data-i18n="btnWaLogout">Putus / Ganti Akun</button>
+            </div>
+            <div class="divider"></div>
+            <label class="field">
+              <span data-i18n="lblWaTarget">Nomor Tujuan (kosongkan = kirim ke nomor WA sendiri)</span>
+              <input type="text" id="waTargetInput" placeholder="6281234567890 atau kosongkan" />
+            </label>
+            <label class="field">
+              <span data-i18n="lblWaCc">Kode Negara Default</span>
+              <input type="text" id="waCountryCodeInput" value="62" />
+            </label>
+            <div class="btn-group">
+              <button class="btn btn-secondary btn-sm" id="waTestBtn" data-i18n="btnTestWa">Kirim Tes WA</button>
+            </div>
+          </div>
+
+          <!-- Telegram -->
+          <div class="card">
+            <div class="card-header">
+              <h2>Telegram Bot</h2>
+              <span class="badge badge-info" id="tgBotBadge">Opsional · Stabil</span>
+            </div>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="tgEnabledInput" />
+              <span data-i18n="enableTg">Aktifkan pengingat Telegram</span>
+            </label>
+            <p class="helper-text" data-i18n="tgGuide">Buat bot di <code>@BotFather</code>, tempel tokennya, kirim <code>/start</code> ke botmu, lalu klik Deteksi Chat ID.</p>
+            <label class="field">
+              <span>Bot Token</span>
+              <input type="password" id="tgTokenInput" placeholder="123456:ABC-DEF..." />
+            </label>
+            <div class="btn-group">
+              <button class="btn btn-secondary btn-sm" id="tgVerifyBtn" data-i18n="btnVerifyBot">Cek Bot</button>
+              <button class="btn btn-primary btn-sm" id="tgDetectChatBtn" data-i18n="btnDetectChat">Deteksi Chat ID</button>
+            </div>
+            <div id="tgDetectedChats" class="detected-chats"></div>
+            <label class="field">
+              <span>Chat ID</span>
+              <input type="text" id="tgChatIdInput" placeholder="123456789" />
+            </label>
+            <button class="btn btn-secondary btn-sm" id="tgTestBtn" data-i18n="btnTestTg">Kirim Tes Telegram</button>
+          </div>
+
+          <!-- Desktop -->
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="desktopTitle">Notifikasi Desktop OS</h2>
+              <span class="badge badge-neutral" id="platformBadge">OS</span>
+            </div>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="desktopEnabledInput" />
+              <span data-i18n="enableDesktop">Tampilkan popup notifikasi native (macOS / Windows / Linux)</span>
+            </label>
+            <p class="helper-text" data-i18n="desktopHint">Cocok untuk pengingat cepat saat laptop sedang dipakai bekerja.</p>
+            <button class="btn btn-secondary btn-sm" id="desktopTestBtn" data-i18n="btnTestDesktop">Tes Notifikasi Desktop</button>
+          </div>
+        </div>
+
+        <div class="sticky-save">
+          <button class="btn btn-primary" id="saveChannelsBtn" data-i18n="btnSaveChannels">Simpan Pengaturan Notifikasi</button>
+        </div>
+      </section>
+
+      <!-- TAB 4: SCHEDULE & RULES -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="card settings-card">
+          <div class="card-header">
+            <h2 data-i18n="rulesTitle">Jam Kerja, Rollover &amp; Jadwal Pengingat</h2>
+          </div>
+
+          <div class="settings-grid">
+            <label class="field">
+              <span data-i18n="lblTimezone">Zona Waktu (IANA Timezone)</span>
+              <div class="inline-input">
+                <input type="text" id="timezoneInput" placeholder="Asia/Makassar" />
+                <button class="btn btn-ghost btn-sm" id="detectTzBtn" data-i18n="btnDetectTz">Otomatis</button>
+              </div>
+            </label>
+
+            <label class="field">
+              <span data-i18n="lblRollover">Jam Pergantian Hari Kerja (Night-Owl Rollover)</span>
+              <select id="rolloverHourInput">
+                <option value="0">00:00 (Tengah malam standar)</option>
+                <option value="3">03:00</option>
+                <option value="4">04:00</option>
+                <option value="5">05:00</option>
+                <option value="6">06:00 (Rekomendasi Night Owl)</option>
+                <option value="7">07:00</option>
+                <option value="8">08:00</option>
+                <option value="9">09:00</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span data-i18n="lblScheduleTimes">Jam Kirim Otomatis (pisahkan koma, format 24 jam)</span>
+              <input type="text" id="scheduleTimesInput" placeholder="08:00, 20:00" />
+            </label>
+
+            <label class="field">
+              <span data-i18n="lblCatchup">Catch-up saat laptop baru menyala (menit, 0 = mati)</span>
+              <input type="number" id="catchupMinutesInput" min="0" max="720" value="180" />
+            </label>
+
+            <label class="field">
+              <span data-i18n="lblRadarDays">Rentang Radar Mendatang (H-X hari ke depan)</span>
+              <input type="number" id="radarDaysInput" min="1" max="30" value="4" />
+            </label>
+
+            <label class="field">
+              <span data-i18n="lblUrgentDays">Batas Urgent / Fast-Track (<= X hari)</span>
+              <input type="number" id="urgentDaysInput" min="0" max="14" value="3" />
+            </label>
+          </div>
+
+          <div class="divider"></div>
+          <div class="data-dir-info">
+            <span data-i18n="lblDataDir">Lokasi config &amp; snapshot lokal:</span>
+            <code id="dataDirText">~/.daybreak</code>
+          </div>
+
+          <div class="form-actions">
+            <button class="btn btn-primary" id="saveSettingsBtn" data-i18n="btnSaveSettings">Simpan Aturan &amp; Jadwal</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
