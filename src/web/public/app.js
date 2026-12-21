@@ -510,15 +510,30 @@ function renderMappingUI(type, result) {
         try {
           const pickedId = picker.value;
           const token = $('notionTokenInput').value.trim();
+          const originalPageUrl = $('notionUrlInput').value.trim() || pickedId;
           const res = await api('/api/connectors/inspect', 'POST', { type: 'notion', token, url: pickedId });
           res.result.availableChildDatabases = result.availableChildDatabases;
           res.result.discoveredFromPage = true;
-          appState.lastInspect = { type: 'notion', payload: { type: 'notion', token, url: pickedId }, result: res.result };
+          appState.lastInspect = {
+            type: 'notion',
+            payload: { type: 'notion', token, url: originalPageUrl },
+            result: res.result
+          };
           renderMappingUI('notion', res.result);
         } catch (err) {
           showToast(err.message, 'error');
         }
       });
+    }
+
+    if (!result.properties.some((p) => p.type === 'date')) {
+      showToast(
+        tMsg(
+          'Database Notion ini belum punya kolom tipe Date (Deadline/Jadwal). Tambahkan 1 kolom Date di Notion.',
+          'This Notion database has no Date property. Add a Date column in Notion to track deadlines.'
+        ),
+        'error'
+      );
     }
 
     renderSampleTable(previewDiv, result.sampleRows);
@@ -569,9 +584,12 @@ function renderMappingUI(type, result) {
   }
 
   if (type === 'ical') {
-    $('inspectDetectedTitle').textContent = `Kalender: ${result.calendarName}`;
-    $('inspectSubInfo').textContent = `Total ${result.totalEvents} acara ditemukan.`;
-    $('connNameInput').value = result.calendarName || 'Kalender .ics';
+    $('inspectDetectedTitle').textContent = `${tMsg('Kalender', 'Calendar')}: ${result.calendarName}`;
+    $('inspectSubInfo').textContent = tMsg(
+      `Total ${result.totalEvents} acara ditemukan.`,
+      `${result.totalEvents} events detected.`
+    );
+    $('connNameInput').value = result.calendarName || tMsg('Kalender .ics', 'iCal Feed');
     const existingIcal = appState.editingConnectorId
       ? (appState.config?.connectors || []).find((c) => c.id === appState.editingConnectorId)
       : null;
@@ -582,7 +600,7 @@ function renderMappingUI(type, result) {
   }
 
   if (type === 'json') {
-    $('inspectDetectedTitle').textContent = `JSON Endpoint (${result.totalRecords} record)`;
+    $('inspectDetectedTitle').textContent = `JSON Endpoint (${result.totalRecords} ${tMsg('record', 'records')})`;
     $('inspectSubInfo').textContent = `Array path: ${result.resolvedArrayPath}`;
     $('connNameInput').value = 'JSON Feed';
     const existingJson = appState.editingConnectorId
@@ -591,7 +609,7 @@ function renderMappingUI(type, result) {
     if (existingJson?.name) $('connNameInput').value = existingJson.name;
 
     const optField = (selected, includeNone = false) => {
-      const none = includeNone ? '<option value="">(Tidak dipakai)</option>' : '';
+      const none = includeNone ? `<option value="">(${tMsg('Tidak dipakai', 'Unused')})</option>` : '';
       return (
         none +
         result.fields
@@ -599,12 +617,17 @@ function renderMappingUI(type, result) {
           .join('')
       );
     };
+    const ejm = existingJson?.type === 'json' ? existingJson.mapping : null;
     const m = result.suggestedMapping;
+    const titleField = ejm?.titleField || m.titleField;
+    const dateField = ejm?.dateField || m.dateField;
+    const statusField = ejm?.statusField ?? (m.statusField || '');
+    const doneVals = ejm?.doneValues?.length ? ejm.doneValues : m.doneValues || [];
     mappingDiv.innerHTML = `
-      <label class="field"><span>Field Judul</span><select id="mapJsonTitle">${optField(m.titleField)}</select></label>
-      <label class="field"><span>Field Tanggal</span><select id="mapJsonDate">${optField(m.dateField)}</select></label>
-      <label class="field"><span>Field Status (opsional)</span><select id="mapJsonStatus">${optField(m.statusField || '', true)}</select></label>
-      <label class="field"><span>Nilai Status Selesai (koma)</span><input id="mapJsonDone" value="${escapeHtml((m.doneValues || []).join(', '))}" /></label>
+      <label class="field"><span>${tMsg('Field Judul', 'Title Field')}</span><select id="mapJsonTitle">${optField(titleField)}</select></label>
+      <label class="field"><span>${tMsg('Field Tanggal', 'Date Field')}</span><select id="mapJsonDate">${optField(dateField)}</select></label>
+      <label class="field"><span>${tMsg('Field Status (opsional)', 'Status Field (optional)')}</span><select id="mapJsonStatus">${optField(statusField, true)}</select></label>
+      <label class="field"><span>${tMsg('Nilai Status Selesai (koma)', 'Done Values (comma)')}</span><input id="mapJsonDone" value="${escapeHtml(doneVals.join(', '))}" /></label>
     `;
     renderSampleTable(previewDiv, result.sampleRows);
   }

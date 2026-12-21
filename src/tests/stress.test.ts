@@ -512,3 +512,49 @@ test('createDefaultConfig respects DAYBREAK_LANG and English digest formatting',
     else process.env.DAYBREAK_LANG = prevLang;
   }
 });
+
+test('PATCH /api/connectors keeps id/type immutable and PUT /api/config guards malformed notifiers', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'daybreak-patch-'));
+  const prevHome = process.env.DAYBREAK_HOME;
+  process.env.DAYBREAK_HOME = tmpDir;
+  const app = await startWebServer({ port: 0, host: '127.0.0.1' });
+
+  try {
+    const createRes = await fetch(`${app.url}/api/connectors`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        connector: { type: 'ical', name: 'Cal', enabled: true, url: 'https://example.com/a.ics' }
+      })
+    });
+    const created = (await createRes.json()) as { connector: { id: string } };
+
+    const patchRes = await fetch(`${app.url}/api/connectors/${encodeURIComponent(created.connector.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'hijacked', type: 'json', enabled: false })
+    });
+    const patched = (await patchRes.json()) as { connector: { id: string; type: string; enabled: boolean } };
+    assert.equal(patched.connector.id, created.connector.id);
+    assert.equal(patched.connector.type, 'ical');
+    assert.equal(patched.connector.enabled, false);
+
+    const cfgRes = await fetch(`${app.url}/api/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notifiers: { whatsapp: 'malformed-string', telegram: { enabled: true } } })
+    });
+    const cfgData = (await cfgRes.json()) as {
+      ok: boolean;
+      config: { notifiers: { whatsapp: { enabled: boolean; defaultCountryCode: string }; telegram: { enabled: boolean } } };
+    };
+    assert.equal(cfgData.ok, true);
+    assert.equal(typeof cfgData.config.notifiers.whatsapp.enabled, 'boolean');
+    assert.equal(cfgData.config.notifiers.telegram.enabled, true);
+  } finally {
+    await new Promise<void>((resolve) => app.server.close(() => resolve()));
+    if (prevHome === undefined) delete process.env.DAYBREAK_HOME;
+    else process.env.DAYBREAK_HOME = prevHome;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

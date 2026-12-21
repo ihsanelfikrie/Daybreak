@@ -193,21 +193,17 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
             : current.scheduleTimes,
           notionToken: typeof body.notionToken === 'string' ? body.notionToken.trim() : current.notionToken,
           notifiers:
-            body.notifiers && typeof body.notifiers === 'object'
-              ? {
-                  whatsapp: {
-                    ...current.notifiers.whatsapp,
-                    ...((body.notifiers as Record<string, unknown>).whatsapp as object)
-                  },
-                  telegram: {
-                    ...current.notifiers.telegram,
-                    ...((body.notifiers as Record<string, unknown>).telegram as object)
-                  },
-                  desktop: {
-                    ...current.notifiers.desktop,
-                    ...((body.notifiers as Record<string, unknown>).desktop as object)
-                  }
-                }
+            body.notifiers && typeof body.notifiers === 'object' && !Array.isArray(body.notifiers)
+              ? (() => {
+                  const n = body.notifiers as Record<string, unknown>;
+                  const pickObj = (v: unknown) =>
+                    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+                  return {
+                    whatsapp: { ...current.notifiers.whatsapp, ...pickObj(n.whatsapp) },
+                    telegram: { ...current.notifiers.telegram, ...pickObj(n.telegram) },
+                    desktop: { ...current.notifiers.desktop, ...pickObj(n.desktop) }
+                  };
+                })()
               : current.notifiers
         };
         const saved = saveConfig(updated);
@@ -302,7 +298,8 @@ export function startWebServer(options: { port?: number; host?: string } = {}): 
         }
         if (method === 'PATCH') {
           const body = await readJsonBody(req);
-          config.connectors[idx] = { ...config.connectors[idx], ...body } as ConnectorConfig;
+          const existing = config.connectors[idx];
+          config.connectors[idx] = { ...existing, ...body, id: existing.id, type: existing.type } as ConnectorConfig;
           const saved = saveConfig(config);
           sendJson(res, 200, { ok: true, connector: saved.connectors[idx], config: saved });
           return;
