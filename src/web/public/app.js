@@ -71,6 +71,9 @@ const I18N = {
     lblDataDir: 'Lokasi config & snapshot lokal:',
     btnSaveSettings: 'Simpan Aturan & Jadwal',
     presetLabel: 'Preset cepat:',
+    waTitle: 'WhatsApp (Lokal)',
+    tgBadge: 'Opsional · Stabil',
+    btnCancelEdit: 'Batal Edit',
     waStabilityNote: 'Catatan: WhatsApp berjalan lokal lewat WhatsApp Web. Untuk server/Docker 24 jam tanpa scan ulang QR, Telegram lebih stabil.'
   },
   en: {
@@ -145,6 +148,9 @@ const I18N = {
     lblDataDir: 'Local config & snapshots path:',
     btnSaveSettings: 'Save Schedule & Rules',
     presetLabel: 'Quick presets:',
+    waTitle: 'WhatsApp (Local)',
+    tgBadge: 'Optional · Stable',
+    btnCancelEdit: 'Cancel Edit',
     waStabilityNote: 'Note: WhatsApp uses a local WhatsApp Web session. For 24/7 headless servers without QR re-scans, Telegram Bot is recommended.'
   }
 };
@@ -213,6 +219,17 @@ function applyLanguage(lang) {
   const searchEl = $('dashboardSearchInput');
   if (searchEl) {
     searchEl.placeholder = lang === 'en' ? 'Filter tasks or sources...' : 'Cari tugas / sumber...';
+  }
+  const waTargetEl = $('waTargetInput');
+  if (waTargetEl) {
+    waTargetEl.placeholder = lang === 'en' ? '+15551234567 or leave blank' : '6281234567890 atau kosongkan';
+  }
+  const rolloverSelect = $('rolloverHourInput');
+  if (rolloverSelect) {
+    const opt0 = rolloverSelect.querySelector('option[value="0"]');
+    const opt6 = rolloverSelect.querySelector('option[value="6"]');
+    if (opt0) opt0.textContent = lang === 'en' ? '00:00 (Standard midnight)' : '00:00 (Tengah malam standar)';
+    if (opt6) opt6.textContent = lang === 'en' ? '06:00 (Recommended Night Owl)' : '06:00 (Rekomendasi Night Owl)';
   }
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
@@ -334,20 +351,22 @@ function renderDashboard() {
     )
     .join('');
 
+  const noSearchMatch = tMsg(`Tidak ada tugas cocok dengan "${appState.searchQuery}".`, `No tasks matching "${appState.searchQuery}".`);
+
   renderTaskList(
     'overdueList',
     overdueItems,
-    isId ? 'Bersih! Tidak ada tugas tertinggal.' : 'Clean! No overdue tasks.'
+    q ? noSearchMatch : (isId ? 'Bersih! Tidak ada tugas tertinggal.' : 'Clean! No overdue tasks.')
   );
   renderTaskList(
     'todayList',
     todayItems,
-    isId ? 'Tidak ada deadline tepat hari ini.' : 'No deadlines due specifically today.'
+    q ? noSearchMatch : (isId ? 'Tidak ada deadline tepat hari ini.' : 'No deadlines due specifically today.')
   );
   renderTaskList(
     'upcomingList',
     upcomingItems,
-    isId ? 'Tidak ada agenda dalam rentang radar.' : 'No items in the upcoming radar window.'
+    q ? noSearchMatch : (isId ? 'Tidak ada agenda dalam rentang radar.' : 'No items in the upcoming radar window.')
   );
 
   $('digestPreview').textContent = audit.summaryText || '';
@@ -625,11 +644,13 @@ function renderMappingUI(type, result) {
     const dateField = ejm?.dateField || m.dateField;
     const statusField = ejm?.statusField ?? (m.statusField || '');
     const doneVals = ejm?.doneValues?.length ? ejm.doneValues : m.doneValues || [];
+    const subField = ejm?.submittedDateField ?? (m.submittedDateField || '');
     mappingDiv.innerHTML = `
       <label class="field"><span>${tMsg('Field Judul', 'Title Field')}</span><select id="mapJsonTitle">${optField(titleField)}</select></label>
       <label class="field"><span>${tMsg('Field Tanggal', 'Date Field')}</span><select id="mapJsonDate">${optField(dateField)}</select></label>
       <label class="field"><span>${tMsg('Field Status (opsional)', 'Status Field (optional)')}</span><select id="mapJsonStatus">${optField(statusField, true)}</select></label>
       <label class="field"><span>${tMsg('Nilai Status Selesai (koma)', 'Done Values (comma)')}</span><input id="mapJsonDone" value="${escapeHtml(doneVals.join(', '))}" /></label>
+      <label class="field"><span>${tMsg('Field Tgl Masuk / Fast-Track (opsional)', 'Submitted Date Field (optional)')}</span><select id="mapJsonSub">${optField(subField, true)}</select></label>
     `;
     renderSampleTable(previewDiv, result.sampleRows);
   }
@@ -656,13 +677,27 @@ function renderSampleTable(container, rows) {
   `;
 }
 
+function resetConnectorEditor() {
+  appState.editingConnectorId = null;
+  appState.lastInspect = null;
+  $('inspectResultBox').classList.add('hidden');
+  $('cancelEditBtn').classList.add('hidden');
+  $('addConnectorHeading').textContent = I18N[appState.config?.language || 'id'].addConnectorTitle;
+  $('notionUrlInput').value = '';
+  $('sheetUrlInput').value = '';
+  $('icalUrlInput').value = '';
+  $('jsonUrlInput').value = '';
+  $('jsonPathInput').value = '';
+}
+
 window.editConnector = (id) => {
   const c = (appState.config?.connectors || []).find((item) => item.id === id);
   if (!c) return;
-  appState.editingConnectorId = c.id;
   const pill = document.querySelector(`#connectorTypePills .type-pill[data-type="${c.type}"]`);
   if (pill) pill.click();
-  appState.editingConnectorId = c.id; // Keep ID after tab click reset
+  appState.editingConnectorId = c.id;
+  $('cancelEditBtn').classList.remove('hidden');
+  $('addConnectorHeading').textContent = `${tMsg('Edit Koneksi', 'Edit Connector')}: ${c.name}`;
   if (c.type === 'notion') {
     $('notionUrlInput').value = c.url || '';
   } else if (c.type === 'google-sheet') {
@@ -778,9 +813,15 @@ $('langToggleBtn').addEventListener('click', async () => {
     const res = await api('/api/config', 'PUT', { language: next });
     appState.config = res.config;
     applyLanguage(next);
-    renderDashboard();
     renderSavedConnectors();
     renderWhatsAppState(appState.whatsapp);
+    if ((appState.config?.connectors || []).some((c) => c.enabled)) {
+      await runSync(false);
+    } else {
+      const st = await api('/api/status');
+      appState.workday = st.workday;
+      renderDashboard();
+    }
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -798,11 +839,17 @@ $('copyDigestBtn').addEventListener('click', async () => {
   }
 });
 
+$('cancelEditBtn').addEventListener('click', () => {
+  resetConnectorEditor();
+});
+
 document.querySelectorAll('#connectorTypePills .type-pill').forEach((pill) => {
   pill.addEventListener('click', () => {
     appState.selectedType = pill.dataset.type;
     appState.lastInspect = null;
     appState.editingConnectorId = null;
+    $('cancelEditBtn').classList.add('hidden');
+    $('addConnectorHeading').textContent = I18N[appState.config?.language || 'id'].addConnectorTitle;
     $('inspectResultBox').classList.add('hidden');
     document.querySelectorAll('#connectorTypePills .type-pill').forEach((p) => p.classList.remove('active'));
     pill.classList.add('active');
@@ -864,7 +911,12 @@ $('inspectLinkBtn').addEventListener('click', async () => {
     const res = await api('/api/connectors/inspect', 'POST', payload);
     appState.lastInspect = { type, payload, result: res.result };
     renderMappingUI(type, res.result);
-    showToast(tMsg('Link berhasil dibaca! Cek pemetaan kolom di bawah.', 'Link inspected! Review column mappings below.'), 'success');
+    showToast(
+      type === 'ical'
+        ? tMsg('Kalender berhasil dibaca!', 'Calendar inspected!')
+        : tMsg('Link berhasil dibaca! Cek pemetaan kolom di bawah.', 'Link inspected! Review column mappings below.'),
+      'success'
+    );
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -935,7 +987,8 @@ $('saveConnectorBtn').addEventListener('click', async () => {
         titleField: $('mapJsonTitle').value,
         dateField: $('mapJsonDate').value,
         statusField: $('mapJsonStatus').value || undefined,
-        doneValues: parseCsvWords($('mapJsonDone').value)
+        doneValues: parseCsvWords($('mapJsonDone').value),
+        submittedDateField: $('mapJsonSub').value || undefined
       }
     };
   }
@@ -948,8 +1001,7 @@ $('saveConnectorBtn').addEventListener('click', async () => {
     }
     const res = await api('/api/connectors', 'POST', { connector, saveGlobalNotionToken });
     appState.config = res.config;
-    appState.editingConnectorId = null;
-    $('inspectResultBox').classList.add('hidden');
+    resetConnectorEditor();
     renderSavedConnectors();
     showToast(tMsg('Koneksi disimpan! Mengambil data...', 'Connector saved! Syncing data...'), 'success');
     await runSync(false);

@@ -32,26 +32,26 @@
     </header>
 
     <main class="main-content">
-      <!-- First-time Onboarding Banner -->
-      <section class="onboarding-card hidden" id="onboardingBanner">
-        <div class="onboarding-copy">
-          <span class="pill pill-amber" data-i18n="onboardingPill">Setup &lt; 5 Menit · 100% Lokal</span>
-          <h1 data-i18n="onboardingTitle">Hubungkan link Notion, Sheet, atau Kalender kamu tanpa ngoding.</h1>
-          <p data-i18n="onboardingDesc">Semua token dan sesi WhatsApp/Telegram tersimpan aman di komputer kamu sendiri.</p>
-          <div class="onboarding-steps">
-            <div class="step-chip"><span>1</span> <strong data-i18n="step1">Tempel Link Sumber</strong></div>
-            <div class="step-chip"><span>2</span> <strong data-i18n="step2">Hubungkan WA / Telegram</strong></div>
-            <div class="step-chip"><span>3</span> <strong data-i18n="step3">Atur Jam Kerja & Jalan</strong></div>
-          </div>
-          <div class="onboarding-actions">
-            <button class="btn btn-primary" id="startWizardBtn" data-i18n="btnStartSetup">Tambahkan Link Pertama</button>
-            <button class="btn btn-secondary" id="goChannelsBtn" data-i18n="btnSetupNotif">Setup WhatsApp / Telegram</button>
-          </div>
-        </div>
-      </section>
-
       <!-- TAB 1: DASHBOARD -->
       <section class="tab-panel active" id="tab-dashboard">
+        <!-- First-time Onboarding Banner -->
+        <section class="onboarding-card hidden" id="onboardingBanner">
+          <div class="onboarding-copy">
+            <span class="pill pill-amber" data-i18n="onboardingPill">Setup &lt; 5 Menit · 100% Lokal</span>
+            <h1 data-i18n="onboardingTitle">Hubungkan link Notion, Sheet, atau Kalender kamu tanpa ngoding.</h1>
+            <p data-i18n="onboardingDesc">Semua token dan sesi WhatsApp/Telegram tersimpan aman di komputer kamu sendiri.</p>
+            <div class="onboarding-steps">
+              <div class="step-chip"><span>1</span> <strong data-i18n="step1">Tempel Link Sumber</strong></div>
+              <div class="step-chip"><span>2</span> <strong data-i18n="step2">Hubungkan WA / Telegram</strong></div>
+              <div class="step-chip"><span>3</span> <strong data-i18n="step3">Atur Jam Kerja & Jalan</strong></div>
+            </div>
+            <div class="onboarding-actions">
+              <button class="btn btn-primary" id="startWizardBtn" data-i18n="btnStartSetup">Tambahkan Link Pertama</button>
+              <button class="btn btn-secondary" id="goChannelsBtn" data-i18n="btnSetupNotif">Setup WhatsApp / Telegram</button>
+            </div>
+          </div>
+        </section>
+
         <div class="kpi-grid">
           <div class="kpi-card kpi-danger">
             <div class="kpi-label" data-i18n="kpiOverdue">Tugas Tertinggal</div>
@@ -130,7 +130,8 @@
         <div class="two-col">
           <div class="card">
             <div class="card-header">
-              <h2 data-i18n="addConnectorTitle">Tambah Koneksi Baru (Tinggal Tempel Link)</h2>
+              <h2 id="addConnectorHeading" data-i18n="addConnectorTitle">Tambah Koneksi Baru (Tinggal Tempel Link)</h2>
+              <button type="button" class="btn btn-ghost btn-xs hidden" id="cancelEditBtn" data-i18n="btnCancelEdit">Batal Edit</button>
             </div>
 
             <div class="type-pills" id="connectorTypePills">
@@ -236,7 +237,7 @@
           <!-- WhatsApp -->
           <div class="card">
             <div class="card-header">
-              <h2>WhatsApp (Lokal)</h2>
+              <h2 data-i18n="waTitle">WhatsApp (Lokal)</h2>
               <span class="badge" id="waStatusBadge">Disconnected</span>
             </div>
             <label class="checkbox-inline">
@@ -269,7 +270,7 @@
           <div class="card">
             <div class="card-header">
               <h2>Telegram Bot</h2>
-              <span class="badge badge-info" id="tgBotBadge">Opsional · Stabil</span>
+              <span class="badge badge-info" id="tgBotBadge" data-i18n="tgBadge">Opsional · Stabil</span>
             </div>
             <label class="checkbox-inline">
               <input type="checkbox" id="tgEnabledInput" />
